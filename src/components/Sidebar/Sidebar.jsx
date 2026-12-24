@@ -160,7 +160,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
           to: '/roles',
           label: 'Roles & Permissions',
           icon: ShieldCheck,
-          roles: ['ceo', 'admin'],
+          roles: ['ceo'],
         },
         {
           to: '/notifications',

@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   Briefcase,
   Download,
   Edit3,
   Eye,
   Plus,
   Power,
+  RefreshCw,
   UserCheck,
   UserX,
   Users,
@@ -14,9 +16,15 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import {
+  createEmployee,
+  listEmployees,
+  updateEmployeeApi,
+  updateEmployeeStatusApi,
+} from '../../services/employeeApi';
+import { listRoles } from '../../services/roleApi';
 import { DEPARTMENTS } from '../../utils/constants';
 import { formatDate } from '../../utils/formatters';
-import { generateNextId } from '../../utils/idGenerator';
 import { exportToCsv } from '../../utils/csvExport';
 import { isValidEmail, isValidPhone } from '../../utils/validators';
 import { StatCard } from '../../components/Cards/StatCard';
@@ -26,6 +34,7 @@ import { FilterDropdown } from '../../components/Tables/FilterDropdown';
 import { Pagination } from '../../components/Tables/Pagination';
 import { StatusBadge } from '../../components/Common/StatusBadge';
 import { Avatar } from '../../components/Common/Avatar';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { Modal } from '../../components/Modals/Modal';
 import { ConfirmDialog } from '../../components/Modals/ConfirmDialog';
 import {
@@ -36,34 +45,69 @@ import {
 } from '../../components/Forms/FormControls';
 import './Employees.css';
 
+const MAX_RESUME_SIZE_BYTES = 5 * 1024 * 1024;
+
 const EMPTY_FORM = {
+  id: '',
   fullName: '',
   email: '',
   mobile: '',
-  designation: 'Employee',
   jobTitle: '',
   department: 'Engineering',
   qualification: '',
   experience: '',
   skillsText: '',
-  reportingManagerId: 'EMP002',
+  reportingManagerId: '',
   resumeName: '',
-  roleId: 'ROLE004',
+  resumeFile: null,
+  resumeRemoved: false,
+  roleId: '',
   joiningDate: '2026-12-24',
   location: 'Bengaluru, IN',
-  profileImage: '',
-  profileImageName: '',
-  status: 'Active',
 };
+
+function isEmployeeRoleObj(roleObj) {
+  return Boolean(
+    roleObj && (roleObj.name?.trim().toLowerCase() === 'employee' || roleObj.id === 'ROLE004')
+  );
+}
+
+function isLeadRoleObj(roleObj) {
+  return Boolean(
+    roleObj && (roleObj.name?.trim().toLowerCase() === 'lead' || roleObj.systemType === 'lead')
+  );
+}
 
 export function Employees() {
   const { currentUser } = useAuth();
-  const { employees, roles, assignments, addEmployee, updateEmployee, toggleEmployeeStatus } =
-    useData();
+  const {
+    roles: cachedRoles,
+    assignments,
+    upsertEmployee,
+    upsertEmployees,
+    upsertRoles,
+    logActivity,
+  } = useData();
   const { toast } = useToast();
   const navigate = useNavigate();
 
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [apiStats, setApiStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [apiRoles, setApiRoles] = useState(null);
+  const [loadingRoles, setLoadingRoles] = useState(true);
+  const [rolesError, setRolesError] = useState('');
+
+  const [leadEmployees, setLeadEmployees] = useState([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
+  const [leadsError, setLeadsError] = useState('');
+
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -76,10 +120,183 @@ export function Employees() {
   const [confirmEmp, setConfirmEmp] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
+  const [modalError, setModalError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
-  const nextEmployeeId = useMemo(() => generateNextId(employees, 'EMP'), [employees]);
+  // Debounce search input before hitting the API
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchList() {
+      setLoading(true);
+      setApiError('');
+      try {
+        const result = await listEmployees(
+          {
+            search: debouncedSearch,
+            department: deptFilter,
+            roleId: roleFilter,
+            status: statusFilter,
+            sortBy: sortConfig.key,
+            sortOrder: sortConfig.direction,
+            page,
+            pageSize,
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        setRows(result.items);
+        setTotalCount(result.total);
+        setApiStats(result.stats);
+        upsertEmployees(result.items);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setApiError(err?.message || 'Failed to load employees from the server.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    fetchList();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    debouncedSearch,
+    deptFilter,
+    roleFilter,
+    statusFilter,
+    sortConfig.key,
+    sortConfig.direction,
+    page,
+    pageSize,
+    refreshKey,
+    upsertEmployees,
+  ]);
+
+  const reloadEmployees = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  // Load roles from Roles API for dropdowns, filters, and role badge labels
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchRolesList() {
+      setLoadingRoles(true);
+      setRolesError('');
+      try {
+        const result = await listRoles({ page: 1, pageSize: 1000 }, { signal: controller.signal });
+        if (!active) return;
+        setApiRoles(result.items);
+        upsertRoles(result.items);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setRolesError(err?.message || 'Failed to load roles from the API.');
+      } finally {
+        if (active) setLoadingRoles(false);
+      }
+    }
+
+    fetchRolesList();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [upsertRoles]);
+
+  const effectiveRoles = useMemo(
+    () => (apiRoles !== null ? apiRoles : cachedRoles),
+    [apiRoles, cachedRoles]
+  );
+
+  const isRoleEmployee = useCallback(
+    (roleId) => isEmployeeRoleObj(effectiveRoles.find((r) => r.id === roleId)),
+    [effectiveRoles]
+  );
+
+  const isEmployeeRole = useMemo(
+    () => isRoleEmployee(form.roleId),
+    [isRoleEmployee, form.roleId]
+  );
+
+  const leadRoleIds = useMemo(
+    () => new Set(effectiveRoles.filter(isLeadRoleObj).map((r) => r.id)),
+    [effectiveRoles]
+  );
+
+  const leadRoleIdsKey = useMemo(
+    () => Array.from(leadRoleIds).sort().join(','),
+    [leadRoleIds]
+  );
+
+  // Fetch active Lead-role employees when the Reporting Manager / Lead field is visible
+  useEffect(() => {
+    if (!modalOpen || !isEmployeeRole) return undefined;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchLeads() {
+      setLoadingLeads(true);
+      setLeadsError('');
+      try {
+        const leadIds = leadRoleIdsKey ? leadRoleIdsKey.split(',') : [];
+        const params =
+          leadIds.length === 1
+            ? { roleId: leadIds[0], status: 'Active', page: 1, pageSize: 1000 }
+            : { status: 'Active', page: 1, pageSize: 1000 };
+        const result = await listEmployees(params, { signal: controller.signal });
+        if (!active) return;
+        const leadsOnly = result.items.filter(
+          (emp) =>
+            emp.status !== 'Inactive' &&
+            (leadIds.includes(emp.roleId) || emp.roleType === 'lead')
+        );
+        setLeadEmployees(leadsOnly);
+        upsertEmployees(leadsOnly);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setLeadEmployees([]);
+        setLeadsError(err?.message || 'Failed to load Lead employees.');
+      } finally {
+        if (active) setLoadingLeads(false);
+      }
+    }
+
+    fetchLeads();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [modalOpen, isEmployeeRole, leadRoleIdsKey, upsertEmployees]);
+
+  const managerOptions = useMemo(
+    () =>
+      leadEmployees
+        .filter((e) => e.id !== editingEmp?.id)
+        .map((e) => ({
+          value: e.id,
+          label: `${e.fullName} (${e.id}${e.jobTitle || e.designation ? ` • ${e.jobTitle || e.designation}` : ''})`,
+        })),
+    [leadEmployees, editingEmp]
+  );
 
   const getProjectCount = (emp) => {
+    if (typeof emp.projectCount === 'number') return emp.projectCount;
     const type = emp.roleType === 'lead' ? 'supervisor' : 'employee';
     const projSet = new Set(
       assignments
@@ -95,165 +312,236 @@ export function Employees() {
   };
 
   const stats = useMemo(() => {
-    const active = employees.filter((e) => e.status === 'Active').length;
-    const supervisors = employees.filter((e) => e.roleType === 'lead').length;
+    if (apiStats) {
+      return {
+        total: apiStats.total ?? totalCount,
+        active: apiStats.active ?? 0,
+        inactive: apiStats.inactive ?? 0,
+        supervisors: apiStats.supervisors ?? 0,
+      };
+    }
+    const active = rows.filter((e) => e.status === 'Active').length;
+    const supervisors = rows.filter((e) => e.roleType === 'lead').length;
     return {
-      total: employees.length,
+      total: totalCount,
       active,
-      inactive: employees.length - active,
+      inactive: rows.filter((e) => e.status === 'Inactive').length,
       supervisors,
     };
-  }, [employees]);
+  }, [apiStats, rows, totalCount]);
 
-  const filteredEmployees = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = employees.filter((e) => {
-      const matchesSearch =
-        !q ||
-        e.fullName.toLowerCase().includes(q) ||
-        e.id.toLowerCase().includes(q) ||
-        e.email.toLowerCase().includes(q) ||
-        e.designation.toLowerCase().includes(q);
-      const matchesDept = !deptFilter || e.department === deptFilter;
-      const matchesRole = !roleFilter || e.roleId === roleFilter;
-      const matchesStatus = !statusFilter || e.status === statusFilter;
-      return matchesSearch && matchesDept && matchesRole && matchesStatus;
-    });
-
-    return [...list].sort((a, b) => {
-      const dir = sortConfig.direction === 'asc' ? 1 : -1;
-      const valA = String(a[sortConfig.key] || '');
-      const valB = String(b[sortConfig.key] || '');
-      return valA.localeCompare(valB) * dir;
-    });
-  }, [employees, search, deptFilter, roleFilter, statusFilter, sortConfig]);
-
-  const paginatedEmployees = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredEmployees.slice(start, start + pageSize);
-  }, [filteredEmployees, page]);
+  // If the backend ignores pagination and returns all items at once, slice client-side safely
+  const displayedRows = useMemo(() => {
+    if (rows.length > pageSize) {
+      const start = (page - 1) * pageSize;
+      return rows.slice(start, start + pageSize);
+    }
+    return rows;
+  }, [rows, page, pageSize]);
 
   const handleSort = (key) => {
     setSortConfig((prev) => ({
       key,
       direction: prev.key === key && prev.direction === 'asc' ? 'desc' : 'asc',
     }));
+    setPage(1);
   };
 
   const openCreateModal = () => {
+    const defaultRole =
+      effectiveRoles.find((r) => r.status === 'Active' && isEmployeeRoleObj(r)) ||
+      effectiveRoles.find((r) => r.status === 'Active');
     setEditingEmp(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      roleId: defaultRole?.id || '',
+      reportingManagerId: '',
+    });
     setErrors({});
+    setModalError('');
+    setLeadsError('');
     setModalOpen(true);
   };
 
   const openEditModal = (emp) => {
     setEditingEmp(emp);
     setForm({
-      fullName: emp.fullName,
-      email: emp.email,
-      mobile: emp.mobile,
-      designation: emp.designation,
+      id: emp.id || '',
+      fullName: emp.fullName || '',
+      email: emp.email || '',
+      mobile: emp.mobile || '',
       jobTitle: emp.jobTitle || '',
-      department: emp.department,
+      department: emp.department || 'Engineering',
       qualification: emp.qualification || '',
       experience: emp.experience || '',
       skillsText: (emp.skills || []).join(', '),
       reportingManagerId: emp.reportingManagerId || '',
       resumeName: emp.resumeName || '',
-      roleId: emp.roleId,
-      joiningDate: emp.joiningDate,
-      location: emp.location || 'Bengaluru, IN',
-      profileImage: emp.profileImage || '',
-      profileImageName: emp.profileImage ? 'uploaded-avatar' : '',
-      status: emp.status,
+      resumeFile: null,
+      resumeRemoved: false,
+      roleId: emp.roleId || '',
+      joiningDate: emp.joiningDate || '',
+      location: emp.location || '',
     });
     setErrors({});
+    setModalError('');
+    setLeadsError('');
     setModalOpen(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
+    if (!editingEmp && !form.id.trim()) nextErrors.id = 'Employee ID is required.';
     if (!form.fullName.trim()) nextErrors.fullName = 'Full name is required.';
     if (!isValidEmail(form.email)) nextErrors.email = 'Enter a valid corporate email address.';
     if (!isValidPhone(form.mobile)) nextErrors.mobile = 'Enter a valid mobile number.';
-    if (!form.designation.trim()) nextErrors.designation = 'Designation is required.';
+    if (!form.roleId) nextErrors.roleId = 'Role is required.';
     if (!form.joiningDate) nextErrors.joiningDate = 'Joining date is required.';
-    const emailTaken = employees.some(
-      (emp) =>
-        emp.email.toLowerCase() === form.email.trim().toLowerCase() &&
-        (!editingEmp || emp.id !== editingEmp.id)
-    );
-    if (emailTaken) nextErrors.email = 'Another employee already uses this email.';
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
     }
 
+    setErrors({});
+    setModalError('');
+
     const parsedSkills = form.skillsText
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const wasEmployeeRole = editingEmp ? isRoleEmployee(editingEmp.roleId) : false;
+
+    // Sent as multipart/form-data directly to POST/PATCH /api/employees (includes optional `resume` file)
     const payload = {
+      ...(editingEmp ? {} : { id: form.id.trim() }),
       fullName: form.fullName.trim(),
       email: form.email.trim(),
       mobile: form.mobile.trim(),
-      designation: form.designation.trim(),
       jobTitle: form.jobTitle.trim(),
       department: form.department,
       qualification: form.qualification.trim(),
       experience: form.experience.trim(),
       skills: parsedSkills,
-      reportingManagerId: form.reportingManagerId || null,
-      resumeName: form.resumeName,
+      ...(isEmployeeRole
+        ? { reportingManagerId: form.reportingManagerId || null }
+        : !editingEmp || wasEmployeeRole
+          ? { reportingManagerId: null }
+          : {}),
       roleId: form.roleId,
       joiningDate: form.joiningDate,
       location: form.location.trim(),
-      profileImage: form.profileImage,
-      status: form.status,
     };
 
-    if (editingEmp) {
-      updateEmployee(editingEmp.id, payload, currentUser?.id);
-      toast.success(`Updated employee record for ${payload.fullName}.`);
-    } else {
-      const created = addEmployee(payload, currentUser?.id);
-      toast.success(`Added ${created.fullName} (${created.id}). Default password: password123`);
+    const removeResume = Boolean(editingEmp && form.resumeRemoved && editingEmp.resumeName);
+
+    setSubmitting(true);
+    try {
+      if (editingEmp) {
+        const updated = await updateEmployeeApi(editingEmp.id, payload, {
+          resumeFile: form.resumeFile,
+          removeResume,
+        });
+        upsertEmployee(updated);
+        logActivity({
+          actorId: currentUser?.id,
+          category: 'employee',
+          title: `Updated profile for ${updated.fullName || editingEmp.id}`,
+          description: updated.jobTitle
+            ? `Job title: ${updated.jobTitle}`
+            : 'Employee record updated',
+        });
+        toast.success(`Updated employee record for ${updated.fullName || payload.fullName}.`);
+      } else {
+        const created = await createEmployee(payload, { resumeFile: form.resumeFile });
+        upsertEmployee(created);
+        logActivity({
+          actorId: currentUser?.id,
+          category: 'employee',
+          title: `Registered employee ${created.fullName || payload.fullName}${
+            created.id ? ` (${created.id})` : ''
+          }`,
+          description: `${created.jobTitle || created.designation || 'Employee'} • ${
+            created.department || payload.department
+          }`,
+        });
+        toast.success(
+          `Added ${created.fullName || payload.fullName}${created.id ? ` (${created.id})` : ''}.`
+        );
+      }
+      setModalOpen(false);
+      reloadEmployees();
+    } catch (err) {
+      const msg = err?.message || 'Failed to save employee record.';
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
     }
-    setModalOpen(false);
   };
 
-  const handleConfirmToggle = () => {
+  const handleConfirmToggle = async () => {
     if (!confirmEmp) return;
     const nextStatus = confirmEmp.status === 'Active' ? 'Inactive' : 'Active';
-    toggleEmployeeStatus(confirmEmp.id, currentUser?.id);
-    toast.success(`${confirmEmp.fullName} marked as ${nextStatus}.`);
-    setConfirmEmp(null);
+    setToggling(true);
+    try {
+      const updated = await updateEmployeeStatusApi(confirmEmp.id, nextStatus);
+      upsertEmployee(updated);
+      logActivity({
+        actorId: currentUser?.id,
+        category: 'employee',
+        title: `Marked ${confirmEmp.fullName} (${confirmEmp.id}) ${nextStatus}`,
+        description: `Account status switched to ${nextStatus}`,
+      });
+      toast.success(`${confirmEmp.fullName} marked as ${nextStatus}.`);
+      setConfirmEmp(null);
+      reloadEmployees();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update employee status.');
+    } finally {
+      setToggling(false);
+    }
   };
 
-  const handleExportCsv = () => {
-    exportToCsv(
-      'samvidtrax-employees.csv',
-      [
-        { label: 'Employee ID', key: 'id' },
-        { label: 'Full Name', key: 'fullName' },
-        { label: 'Email', key: 'email' },
-        { label: 'Mobile', key: 'mobile' },
-        { label: 'Designation', key: 'designation' },
-        { label: 'Department', key: 'department' },
-        {
-          label: 'Role',
-          value: (row) => roles.find((r) => r.id === row.roleId)?.name || row.roleId,
-        },
-        { label: 'Joining Date', key: 'joiningDate' },
-        { label: 'Status', key: 'status' },
-      ],
-      filteredEmployees
-    );
-    toast.success('Employee directory exported to CSV.');
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const result = await listEmployees({
+        search: debouncedSearch,
+        department: deptFilter,
+        roleId: roleFilter,
+        status: statusFilter,
+        sortBy: sortConfig.key,
+        sortOrder: sortConfig.direction,
+        page: 1,
+        pageSize: 1000,
+      });
+      exportToCsv(
+        'samvidtrax-employees.csv',
+        [
+          { label: 'Employee ID', key: 'id' },
+          { label: 'Full Name', key: 'fullName' },
+          { label: 'Email', key: 'email' },
+          { label: 'Mobile', key: 'mobile' },
+          { label: 'Job Title', value: (row) => row.jobTitle || row.designation || '' },
+          { label: 'Department', key: 'department' },
+          {
+            label: 'Role',
+            value: (row) => effectiveRoles.find((r) => r.id === row.roleId)?.name || row.roleId,
+          },
+          { label: 'Joining Date', key: 'joiningDate' },
+          { label: 'Status', key: 'status' },
+        ],
+        result.items
+      );
+      toast.success('Employee directory exported to CSV.');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to export employee directory.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const columns = [
@@ -281,13 +569,13 @@ export function Employees() {
       sortable: true,
       render: (row) => <span className="mono-id">{row.id}</span>,
     },
-    { key: 'designation', label: 'Designation', sortable: true },
+
     { key: 'department', label: 'Department', sortable: true },
     {
       key: 'roleId',
       label: 'Role',
       render: (row) => {
-        const roleObj = roles.find((r) => r.id === row.roleId);
+        const roleObj = effectiveRoles.find((r) => r.id === row.roleId);
         return (
           <StatusBadge
             status={roleObj?.name || row.roleType}
@@ -305,22 +593,7 @@ export function Employees() {
         );
       },
     },
-    {
-      key: 'skills',
-      label: 'Skills',
-      render: (row) => (
-        <div className="skill-tags" style={{ maxWidth: 210 }}>
-          {(row.skills || []).slice(0, 2).map((sk) => (
-            <span key={sk} className="skill-tag">
-              {sk}
-            </span>
-          ))}
-          {(row.skills || []).length > 2 && (
-            <span className="skill-tag">+{row.skills.length - 2}</span>
-          )}
-        </div>
-      ),
-    },
+
     {
       key: 'projects',
       label: 'Projects',
@@ -389,9 +662,14 @@ export function Employees() {
           </p>
         </div>
         <div className="page-header-actions">
-          <button type="button" className="btn btn-secondary" onClick={handleExportCsv}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleExportCsv}
+            disabled={exporting}
+          >
             <Download size={16} />
-            Export CSV
+            {exporting ? 'Exporting...' : 'Export CSV'}
           </button>
           <button type="button" className="btn btn-primary" onClick={openCreateModal}>
             <Plus size={16} />
@@ -407,6 +685,19 @@ export function Employees() {
         <StatCard label="Leads (Supervisors)" value={stats.supervisors} icon={Briefcase} tone="purple" hint="Project delivery leads" />
         <StatCard label="Inactive Accounts" value={stats.inactive} icon={UserX} tone="amber" hint="Offboarded / paused" />
       </div>
+
+      {apiError && (
+        <div className="emp-api-banner" role="alert">
+          <div className="emp-api-banner-text">
+            <AlertCircle size={16} />
+            <span>{apiError}</span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reloadEmployees}>
+            <RefreshCw size={14} />
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Table */}
       <div className="panel">
@@ -435,7 +726,7 @@ export function Employees() {
                 setRoleFilter(val);
                 setPage(1);
               }}
-              options={roles.map((r) => ({ value: r.id, label: r.name }))}
+              options={effectiveRoles.map((r) => ({ value: r.id, label: r.name }))}
               allLabel="All Roles"
             />
             <FilterDropdown
@@ -449,23 +740,33 @@ export function Employees() {
             />
           </div>
           <span className="text-muted" style={{ fontSize: 12 }}>
-            {filteredEmployees.length} record(s)
+            {totalCount} record(s)
           </span>
         </div>
 
-        <DataTable
-          columns={columns}
-          data={paginatedEmployees}
-          sortConfig={sortConfig}
-          onSort={handleSort}
-          rowClassName={(r) => (r.status === 'Inactive' ? 'row-inactive' : '')}
-          emptyTitle="No employees match filters"
-          emptyDescription="Reset search or add a new team member."
-        />
+        {loading ? (
+          <div className="panel-body">
+            <LoadingSkeleton variant="table" count={pageSize} />
+          </div>
+        ) : (
+          <DataTable
+            columns={columns}
+            data={displayedRows}
+            sortConfig={sortConfig}
+            onSort={handleSort}
+            rowClassName={(r) => (r.status === 'Inactive' ? 'row-inactive' : '')}
+            emptyTitle={apiError ? 'Could not load employees' : 'No employees match filters'}
+            emptyDescription={
+              apiError
+                ? 'Check that the backend API is running and retry.'
+                : 'Reset search or add a new team member.'
+            }
+          />
+        )}
 
         <Pagination
           currentPage={page}
-          totalItems={filteredEmployees.length}
+          totalItems={totalCount}
           pageSize={pageSize}
           onPageChange={setPage}
         />
@@ -474,52 +775,67 @@ export function Employees() {
       {/* Add / Edit Modal */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          if (!submitting) {
+            setModalOpen(false);
+            setModalError('');
+          }
+        }}
         title={editingEmp ? `Edit Employee — ${editingEmp.id}` : 'Add New Employee'}
         subtitle={
           editingEmp
             ? 'Update employee details, department, and assigned role.'
-            : 'Employee ID is generated automatically. Default login password is password123.'
+            : 'Fill in the employee details to create a new record.'
         }
         size="lg"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setModalOpen(false);
+                setModalError('');
+              }}
+              disabled={submitting}
+            >
               Cancel
             </button>
-            <button type="submit" form="employee-form" className="btn btn-primary">
-              {editingEmp ? 'Save Changes' : 'Create Employee'}
+            <button
+              type="submit"
+              form="employee-form"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
+              {submitting
+                ? editingEmp
+                  ? 'Saving...'
+                  : 'Creating...'
+                : editingEmp
+                  ? 'Save Changes'
+                  : 'Create Employee'}
             </button>
           </>
         }
       >
         <form id="employee-form" onSubmit={handleSubmit} className="flex-col gap-4">
-          <div className="emp-profile-upload">
-            <Avatar name={form.fullName || 'New Employee'} src={form.profileImage} size="lg" />
-            <div style={{ flex: 1, minWidth: 220 }}>
-              <FileUpload
-                label="Profile Image"
-                accept=".png,.jpg,.jpeg,.webp"
-                hint="PNG or JPG square avatar (stored locally)"
-                fileName={form.profileImageName}
-                readAsDataUrl
-                onFileSelect={({ name, dataUrl }) =>
-                  setForm((prev) => ({ ...prev, profileImage: dataUrl, profileImageName: name }))
-                }
-                onClear={() =>
-                  setForm((prev) => ({ ...prev, profileImage: '', profileImageName: '' }))
-                }
-              />
+          {modalError && (
+            <div className="emp-modal-error" role="alert">
+              {modalError}
             </div>
-          </div>
+          )}
 
           <div className="form-grid">
             <FormInput
-              label="Employee ID (Auto Generated)"
+              label="Employee ID"
               name="employeeId"
-              value={editingEmp ? editingEmp.id : nextEmployeeId}
-              readOnly
-              disabled
+              value={form.id}
+              onChange={(e) => setForm({ ...form, id: e.target.value })}
+              placeholder="e.g. EMP014"
+              error={errors.id}
+              required={!editingEmp}
+              readOnly={Boolean(editingEmp)}
+              disabled={Boolean(editingEmp)}
             />
             <FormInput
               label="Full Name"
@@ -549,31 +865,12 @@ export function Employees() {
               error={errors.mobile}
               required
             />
-            <FormInput
-              label="Designation"
-              name="designation"
-              value={form.designation}
-              onChange={(e) => setForm({ ...form, designation: e.target.value })}
-              placeholder="e.g. Senior Frontend Engineer"
-              error={errors.designation}
-              required
-            />
             <FormSelect
               label="Department"
               name="department"
               value={form.department}
               onChange={(e) => setForm({ ...form, department: e.target.value })}
               options={DEPARTMENTS}
-              required
-            />
-            <FormSelect
-              label="Role"
-              name="roleId"
-              value={form.roleId}
-              onChange={(e) => setForm({ ...form, roleId: e.target.value })}
-              options={roles
-                .filter((r) => r.status === 'Active' || r.id === form.roleId)
-                .map((r) => ({ value: r.id, label: `${r.name} (${r.systemType})` }))}
               required
             />
             <DatePicker
@@ -584,6 +881,48 @@ export function Employees() {
               error={errors.joiningDate}
               required
             />
+            <FormSelect
+              label="Role"
+              name="roleId"
+              value={form.roleId}
+              placeholder={loadingRoles ? 'Loading roles...' : 'Select a role'}
+              error={errors.roleId}
+              hint={rolesError || undefined}
+              onChange={(e) => {
+                const nextRoleId = e.target.value;
+                const nextIsEmployee = isRoleEmployee(nextRoleId);
+                setForm((prev) => ({
+                  ...prev,
+                  roleId: nextRoleId,
+                  reportingManagerId: nextIsEmployee ? prev.reportingManagerId : '',
+                }));
+              }}
+              options={effectiveRoles
+                .filter((r) => r.status === 'Active' || r.id === form.roleId)
+                .map((r) => ({
+                  value: r.id,
+                  label: r.systemType ? `${r.name}` : r.name,
+                }))}
+              fullWidth={!isEmployeeRole}
+              required
+            />
+            {isEmployeeRole && (
+              <FormSelect
+                label="Reporting Manager / Lead"
+                name="reportingManagerId"
+                value={form.reportingManagerId}
+                onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })}
+                placeholder={loadingLeads ? 'Loading leads...' : 'Select reporting lead'}
+                hint={
+                  leadsError ||
+                  (!loadingLeads && managerOptions.length === 0
+                    ? 'No active Lead-role employees found'
+                    : undefined)
+                }
+                disabled={loadingLeads}
+                options={managerOptions}
+              />
+            )}
             <FormInput
               label="Location"
               name="location"
@@ -612,24 +951,6 @@ export function Employees() {
               onChange={(e) => setForm({ ...form, experience: e.target.value })}
               placeholder="e.g. 5 Years"
             />
-            <FormSelect
-              label="Reporting Manager / Lead"
-              name="reportingManagerId"
-              value={form.reportingManagerId}
-              onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })}
-              placeholder="None (Top Level)"
-              options={employees
-                .filter((e) => ['ceo', 'admin', 'lead'].includes(e.roleType) && e.id !== editingEmp?.id)
-                .map((e) => ({ value: e.id, label: `${e.fullName} (${e.id} • ${e.designation})` }))}
-            />
-            <FormSelect
-              label="Employment Status"
-              name="status"
-              value={form.status}
-              onChange={(e) => setForm({ ...form, status: e.target.value })}
-              options={['Active', 'Inactive']}
-              disabled={editingEmp?.id === currentUser?.id}
-            />
             <FormInput
               label="Skills (Comma-separated tags)"
               name="skillsText"
@@ -642,10 +963,29 @@ export function Employees() {
             <FileUpload
               label="CV / Resume Upload"
               accept=".pdf,.doc,.docx"
-              hint="PDF, DOC or DOCX (stored as static filename reference)"
+              hint="PDF, DOC or DOCX up to 5 MB"
               fileName={form.resumeName}
-              onFileSelect={({ name }) => setForm((prev) => ({ ...prev, resumeName: name }))}
-              onClear={() => setForm((prev) => ({ ...prev, resumeName: '' }))}
+              onFileSelect={({ name, file }) => {
+                if (file && file.size > MAX_RESUME_SIZE_BYTES) {
+                  setModalError('Resume file must be 5 MB or smaller.');
+                  return;
+                }
+                setModalError('');
+                setForm((prev) => ({
+                  ...prev,
+                  resumeName: name,
+                  resumeFile: file || null,
+                  resumeRemoved: false,
+                }));
+              }}
+              onClear={() =>
+                setForm((prev) => ({
+                  ...prev,
+                  resumeName: '',
+                  resumeFile: null,
+                  resumeRemoved: Boolean(editingEmp?.resumeName),
+                }))
+              }
               fullWidth
             />
           </div>
@@ -656,13 +996,15 @@ export function Employees() {
         isOpen={Boolean(confirmEmp)}
         onClose={() => setConfirmEmp(null)}
         onConfirm={handleConfirmToggle}
+        loading={toggling}
         tone={confirmEmp?.status === 'Active' ? 'danger' : 'success'}
         title={confirmEmp?.status === 'Active' ? 'Deactivate Employee?' : 'Activate Employee?'}
         message={
           confirmEmp
-            ? `${confirmEmp.fullName} (${confirmEmp.id}) will be marked as ${
-                confirmEmp.status === 'Active' ? 'Inactive and blocked from signing in' : 'Active and allowed to sign in'
-              }.`
+            ? `${confirmEmp.fullName} (${confirmEmp.id}) will be marked as ${confirmEmp.status === 'Active'
+              ? 'Inactive and blocked from signing in'
+              : 'Active and allowed to sign in'
+            }.`
             : ''
         }
         confirmLabel={confirmEmp?.status === 'Active' ? 'Deactivate' : 'Activate'}

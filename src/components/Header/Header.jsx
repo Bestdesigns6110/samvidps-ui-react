@@ -160,17 +160,19 @@ export function Header({ onOpenMobile }) {
           });
         }
       });
-      roles.forEach((r) => {
-        if (r.name.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)) {
-          results.push({
-            id: `role-${r.id}`,
-            title: r.name,
-            meta: r.description,
-            tag: 'Role',
-            to: '/roles',
-          });
-        }
-      });
+      if (roleType === 'ceo') {
+        roles.forEach((r) => {
+          if (r.name.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)) {
+            results.push({
+              id: `role-${r.id}`,
+              title: r.name,
+              meta: r.description,
+              tag: 'Role',
+              to: '/roles',
+            });
+          }
+        });
+      }
     } else if (roleType === 'lead' && currentUser) {
       const leadProjects = getSupervisorProjects(currentUser.id);
       const leadProjIds = new Set(leadProjects.map((p) => p.id));

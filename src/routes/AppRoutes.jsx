@@ -37,15 +37,16 @@ export function AppRoutes() {
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />
 
-        {/* CEO & Admin (HR) */}
+        {/* CEO Only */}
         <Route
           path="/roles"
           element={
-            <ProtectedRoute allowedRoles={['ceo', 'admin']}>
+            <ProtectedRoute allowedRoles={['ceo']}>
               <Roles />
             </ProtectedRoute>
           }
         />
+        {/* CEO & Admin (HR) */}
         <Route
           path="/employees"
           element={

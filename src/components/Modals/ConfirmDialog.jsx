@@ -18,6 +18,7 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   tone = 'warning',
+  loading = false,
   children = null,
 }) {
   const Icon = TONE_ICONS[tone] || AlertTriangle;
@@ -27,17 +28,27 @@ export function ConfirmDialog({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={loading ? () => {} : onClose}
       title={title}
       size="sm"
       layer="confirm"
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onClose}
+            disabled={loading}
+          >
             {cancelLabel}
           </button>
-          <button type="button" className={`btn ${confirmBtnClass}`} onClick={onConfirm}>
-            {confirmLabel}
+          <button
+            type="button"
+            className={`btn ${confirmBtnClass}`}
+            onClick={onConfirm}
+            disabled={loading}
+          >
+            {loading ? 'Processing...' : confirmLabel}
           </button>
         </>
       }

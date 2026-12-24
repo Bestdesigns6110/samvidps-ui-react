@@ -161,6 +161,35 @@ export function DataProvider({ children }) {
     [logActivity]
   );
 
+  // Merge API-fetched role records without clobbering unrelated local entries
+  const upsertRole = useCallback((role) => {
+    if (!role || !role.id) return;
+    setRoles((prev) => {
+      const exists = prev.some((r) => r.id === role.id);
+      if (exists) {
+        return prev.map((r) => (r.id === role.id ? { ...r, ...role } : r));
+      }
+      return [{ ...role, systemType: role.systemType || 'employee' }, ...prev];
+    });
+  }, []);
+
+  const upsertRoles = useCallback((list) => {
+    if (!Array.isArray(list) || list.length === 0) return;
+    setRoles((prev) => {
+      const byId = new Map(prev.map((r) => [r.id, r]));
+      list.forEach((item) => {
+        if (!item || !item.id) return;
+        const existing = byId.get(item.id);
+        byId.set(item.id, {
+          ...existing,
+          ...item,
+          systemType: item.systemType || existing?.systemType || 'employee',
+        });
+      });
+      return Array.from(byId.values());
+    });
+  }, []);
+
   // Employees CRUD
   const addEmployee = useCallback(
     (payload, actorId) => {
@@ -240,6 +269,48 @@ export function DataProvider({ children }) {
       });
     },
     [logActivity]
+  );
+
+  // Merge API-fetched employee records without clobbering unrelated local entries
+  const upsertEmployee = useCallback(
+    (employee) => {
+      if (!employee || !employee.id) return;
+      const matchedRole = employee.roleId ? roles.find((r) => r.id === employee.roleId) : null;
+      const mergedRoleType = employee.roleType || matchedRole?.systemType || 'employee';
+      setEmployees((prev) => {
+        const exists = prev.some((emp) => emp.id === employee.id);
+        if (exists) {
+          return prev.map((emp) =>
+            emp.id === employee.id
+              ? { ...emp, ...employee, roleType: employee.roleType || matchedRole?.systemType || emp.roleType }
+              : emp
+          );
+        }
+        return [{ ...employee, roleType: mergedRoleType }, ...prev];
+      });
+    },
+    [roles]
+  );
+
+  const upsertEmployees = useCallback(
+    (list) => {
+      if (!Array.isArray(list) || list.length === 0) return;
+      setEmployees((prev) => {
+        const byId = new Map(prev.map((emp) => [emp.id, emp]));
+        list.forEach((item) => {
+          if (!item || !item.id) return;
+          const existing = byId.get(item.id);
+          const matchedRole = item.roleId ? roles.find((r) => r.id === item.roleId) : null;
+          byId.set(item.id, {
+            ...existing,
+            ...item,
+            roleType: item.roleType || matchedRole?.systemType || existing?.roleType || 'employee',
+          });
+        });
+        return Array.from(byId.values());
+      });
+    },
+    [roles]
   );
 
   // Projects CRUD
@@ -923,9 +994,14 @@ export function DataProvider({ children }) {
       addRole,
       updateRole,
       toggleRoleStatus,
+      upsertRole,
+      upsertRoles,
       addEmployee,
       updateEmployee,
       toggleEmployeeStatus,
+      upsertEmployee,
+      upsertEmployees,
+      logActivity,
       addProject,
       updateProject,
       toggleProjectActive,
@@ -970,9 +1046,14 @@ export function DataProvider({ children }) {
       addRole,
       updateRole,
       toggleRoleStatus,
+      upsertRole,
+      upsertRoles,
       addEmployee,
       updateEmployee,
       toggleEmployeeStatus,
+      upsertEmployee,
+      upsertEmployees,
+      logActivity,
       addProject,
       updateProject,
       toggleProjectActive,

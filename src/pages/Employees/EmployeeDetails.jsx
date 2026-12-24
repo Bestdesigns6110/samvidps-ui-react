@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
   Briefcase,
   Calendar,
@@ -12,16 +13,24 @@ import {
   MapPin,
   Phone,
   Power,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import {
+  downloadEmployeeResume,
+  getEmployeeById,
+  getEmployeeResumeDownloadUrl,
+  updateEmployeeStatusApi,
+} from '../../services/employeeApi';
 import { DEFAULT_LEAVE_QUOTA } from '../../utils/constants';
 import { formatDate, isOverdue } from '../../utils/formatters';
 import { Avatar } from '../../components/Common/Avatar';
 import { StatusBadge } from '../../components/Common/StatusBadge';
 import { ProgressBar } from '../../components/Common/ProgressBar';
 import { EmptyState } from '../../components/Common/EmptyState';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { ConfirmDialog } from '../../components/Modals/ConfirmDialog';
 import './Employees.css';
 
@@ -36,13 +45,62 @@ export function EmployeeDetails() {
     assignments,
     tasks,
     leaves,
-    toggleEmployeeStatus,
+    upsertEmployee,
+    logActivity,
     getProjectProgress,
   } = useData();
   const { toast } = useToast();
-  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const employee = useMemo(() => employees.find((e) => e.id === id), [employees, id]);
+  const [apiEmployee, setApiEmployee] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [notFound, setNotFound] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [downloadingResume, setDownloadingResume] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchDetails() {
+      setLoading(true);
+      setApiError('');
+      setNotFound(false);
+      try {
+        const data = await getEmployeeById(id, { signal: controller.signal });
+        if (!active) return;
+        setApiEmployee(data);
+        upsertEmployee(data);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        if (err?.status === 404) {
+          setNotFound(true);
+          setApiEmployee(null);
+        } else {
+          setApiError(err?.message || 'Failed to load employee details from the server.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    fetchDetails();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [id, refreshKey, upsertEmployee]);
+
+  const reloadEmployee = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  const cachedEmployee = useMemo(() => employees.find((e) => e.id === id) || null, [employees, id]);
+  const employee = notFound ? null : apiEmployee || cachedEmployee;
+
   const roleObj = useMemo(
     () => roles.find((r) => r.id === employee?.roleId),
     [roles, employee]
@@ -50,6 +108,7 @@ export function EmployeeDetails() {
 
   const assignedProjects = useMemo(() => {
     if (!employee) return [];
+    if (Array.isArray(employee.assignedProjects)) return employee.assignedProjects;
     const projIds = new Set(
       assignments
         .filter(
@@ -62,39 +121,122 @@ export function EmployeeDetails() {
     return projects.filter((p) => projIds.has(p.id));
   }, [employee, assignments, projects]);
 
-  const assignedTasks = useMemo(
-    () =>
-      employee ? tasks.filter((t) => t.assignedTo === employee.id && t.isActive !== false) : [],
-    [employee, tasks]
-  );
+  const assignedTasks = useMemo(() => {
+    if (!employee) return [];
+    if (Array.isArray(employee.assignedTasks)) return employee.assignedTasks;
+    return tasks.filter((t) => t.assignedTo === employee.id && t.isActive !== false);
+  }, [employee, tasks]);
 
-  const leaveHistory = useMemo(
-    () => (employee ? leaves.filter((l) => l.employeeId === employee.id) : []),
-    [employee, leaves]
-  );
+  const leaveHistory = useMemo(() => {
+    if (!employee) return [];
+    if (Array.isArray(employee.leaveHistory)) return employee.leaveHistory;
+    return leaves.filter((l) => l.employeeId === employee.id);
+  }, [employee, leaves]);
 
-  if (!employee) {
+  if (loading && !employee) {
     return (
-      <div className="panel panel-padded">
-        <EmptyState
-          title="Employee not found"
-          description={`No employee record matches ID "${id}".`}
-          action={
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/employees')}>
-              Back to Directory
-            </button>
-          }
-        />
+      <div className="flex-col gap-5 animate-fade">
+        <Link to="/employees" className="back-link">
+          <ArrowLeft size={14} />
+          Back to Employee Directory
+        </Link>
+        <div className="panel panel-padded">
+          <LoadingSkeleton variant="table" count={5} />
+        </div>
       </div>
     );
   }
 
-  const handleToggle = () => {
+  if (!employee) {
+    return (
+      <div className="flex-col gap-5 animate-fade">
+        <Link to="/employees" className="back-link">
+          <ArrowLeft size={14} />
+          Back to Employee Directory
+        </Link>
+        {apiError && (
+          <div className="emp-api-banner" role="alert">
+            <div className="emp-api-banner-text">
+              <AlertCircle size={16} />
+              <span>{apiError}</span>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={reloadEmployee}>
+              <RefreshCw size={14} />
+              Retry
+            </button>
+          </div>
+        )}
+        <div className="panel panel-padded">
+          <EmptyState
+            title={apiError ? 'Could not load employee' : 'Employee not found'}
+            description={
+              apiError
+                ? 'Verify that the backend API is running and try again.'
+                : `No employee record matches ID "${id}".`
+            }
+            action={
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => navigate('/employees')}
+              >
+                Back to Directory
+              </button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const handleToggle = async () => {
     const nextStatus = employee.status === 'Active' ? 'Inactive' : 'Active';
-    toggleEmployeeStatus(employee.id, currentUser?.id);
-    toast.success(`${employee.fullName} marked as ${nextStatus}.`);
-    setConfirmOpen(false);
+    setToggling(true);
+    try {
+      const updated = await updateEmployeeStatusApi(employee.id, nextStatus);
+      setApiEmployee((prev) => ({ ...prev, ...updated }));
+      upsertEmployee(updated);
+      logActivity({
+        actorId: currentUser?.id,
+        category: 'employee',
+        title: `Marked ${employee.fullName} (${employee.id}) ${nextStatus}`,
+        description: `Account status switched to ${nextStatus}`,
+      });
+      toast.success(`${employee.fullName} marked as ${nextStatus}.`);
+      setConfirmOpen(false);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update employee status.');
+    } finally {
+      setToggling(false);
+    }
   };
+
+  const resumeDownloadUrl = getEmployeeResumeDownloadUrl(employee);
+
+  const handleResumeDownload = async (e) => {
+    e.preventDefault();
+    if (!resumeDownloadUrl || downloadingResume) return;
+    setDownloadingResume(true);
+    try {
+      const { blob, filename } = await downloadEmployeeResume(employee);
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to download resume.');
+    } finally {
+      setDownloadingResume(false);
+    }
+  };
+
+  const heroRoleText =
+    [employee.designation || employee.jobTitle, employee.department].filter(Boolean).join(' • ') ||
+    '—';
 
   return (
     <div className="flex-col gap-5 animate-fade">
@@ -102,6 +244,19 @@ export function EmployeeDetails() {
         <ArrowLeft size={14} />
         Back to Employee Directory
       </Link>
+
+      {apiError && (
+        <div className="emp-api-banner" role="alert">
+          <div className="emp-api-banner-text">
+            <AlertCircle size={16} />
+            <span>{apiError}</span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reloadEmployee}>
+            <RefreshCw size={14} />
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Hero Profile Header */}
       <div className="detail-hero">
@@ -116,7 +271,7 @@ export function EmployeeDetails() {
             <div className="detail-hero-meta">
               <span className="detail-hero-meta-item">
                 <Briefcase size={15} />
-                {employee.designation} • {employee.department}
+                {heroRoleText}
               </span>
               <span className="detail-hero-meta-item">
                 <MapPin size={15} />
@@ -189,10 +344,10 @@ export function EmployeeDetails() {
                   <span className="mono-id">{employee.id}</span>
                 </span>
               </div>
-              <div className="meta-item">
+              {/* <div className="meta-item">
                 <span className="meta-label">Designation</span>
-                <span className="meta-value">{employee.designation}</span>
-              </div>
+                <span className="meta-value">{employee.designation || employee.jobTitle || '—'}</span>
+              </div> */}
               <div className="meta-item">
                 <span className="meta-label">Department</span>
                 <span className="meta-value">{employee.department}</span>
@@ -226,23 +381,31 @@ export function EmployeeDetails() {
                 <span className="meta-value">
                   {employee.reportingManagerId
                     ? employees.find((e) => e.id === employee.reportingManagerId)?.fullName ||
-                      employee.reportingManagerId
+                    employee.reportingManagerId
                     : 'Top Level (CEO)'}
                 </span>
               </div>
               <div className="meta-item">
                 <span className="meta-label">CV / Resume</span>
-                {employee.resumeName ? (
-                  <button
-                    type="button"
+                {resumeDownloadUrl ? (
+                  <a
+                    href={resumeDownloadUrl}
+                    download={employee.resumeName || undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
-                    style={{ width: 'fit-content' }}
-                    onClick={() => toast.info(`Previewing sample resume: ${employee.resumeName}`, 'CV / Resume')}
+                    style={{
+                      width: 'fit-content',
+                      pointerEvents: downloadingResume ? 'none' : undefined,
+                      opacity: downloadingResume ? 0.65 : undefined,
+                    }}
+                    aria-disabled={downloadingResume}
+                    onClick={handleResumeDownload}
                   >
                     <FileText size={14} />
-                    {employee.resumeName}
+                    {downloadingResume ? 'Downloading...' : employee.resumeName || 'Download Resume'}
                     <Download size={13} />
-                  </button>
+                  </a>
                 ) : (
                   <span className="meta-value text-muted">Not uploaded</span>
                 )}
@@ -331,7 +494,7 @@ export function EmployeeDetails() {
                     <td>{proj.clientName}</td>
                     <td>{formatDate(proj.endDate)}</td>
                     <td style={{ minWidth: 140 }}>
-                      <ProgressBar value={getProjectProgress(proj.id)} size="sm" />
+                      <ProgressBar value={proj.progress ?? getProjectProgress(proj.id)} size="sm" />
                     </td>
                     <td>
                       <StatusBadge status={proj.status} />
@@ -433,11 +596,11 @@ export function EmployeeDetails() {
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleToggle}
+        loading={toggling}
         tone={employee.status === 'Active' ? 'danger' : 'success'}
         title={employee.status === 'Active' ? 'Deactivate Account?' : 'Activate Account?'}
-        message={`Mark ${employee.fullName} (${employee.id}) as ${
-          employee.status === 'Active' ? 'Inactive' : 'Active'
-        }?`}
+        message={`Mark ${employee.fullName} (${employee.id}) as ${employee.status === 'Active' ? 'Inactive' : 'Active'
+          }?`}
         confirmLabel={employee.status === 'Active' ? 'Deactivate' : 'Activate'}
       />
     </div>
