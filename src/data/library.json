@@ -1,0 +1,74 @@
+[
+  {
+    "id": "DOC001",
+    "title": "Employee Handbook & Workplace Conduct 2026",
+    "category": "HR Policies",
+    "description": "Comprehensive guide covering working hours, remote etiquette, code of conduct, and organizational values.",
+    "fileName": "SamvidTrax-Employee-Handbook-2026.pdf",
+    "fileSize": "2.4 MB",
+    "pages": 32,
+    "updatedDate": "2026-10-15",
+    "author": "Kavya Krishnan (HR)",
+    "samplePreview": "SECTION 1 — WELCOME TO SAMVIDTRAX\n\nOur culture is built on clear ownership, transparent delivery tracking, and respectful collaboration across distributed teams.\n\nCORE WORKING HOURS\n• Standard window: 9:30 AM – 6:30 PM IST (flexible overlap hours with client leads)\n• Timesheet updates should be logged daily with accurate task status and working hours.\n\nLEAVE GOVERNANCE\n1. Submit leave requests in advance through the Leave Application module.\n2. Leads review delivery coverage and mark requests Recommended or Declined.\n3. HR Admin completes final approval or rejection with documented remarks."
+  },
+  {
+    "id": "DOC002",
+    "title": "Leave Policy & Multi-Stage Approval SOP",
+    "category": "HR Policies",
+    "description": "Official documentation explaining Casual, Sick, Earned, and Personal leave eligibility and Lead → HR workflows.",
+    "fileName": "Leave-Approval-Policy-v3.pdf",
+    "fileSize": "680 KB",
+    "pages": 8,
+    "updatedDate": "2026-11-20",
+    "author": "Kavya Krishnan (HR)",
+    "samplePreview": "SAMVIDTRAX LEAVE POLICY (VERSION 3.0)\n\nANNUAL QUOTAS\n• Casual Leave: 12 days/year\n• Sick Leave: 10 days/year\n• Earned Leave: 15 days/year\n• Personal Leave: 5 days/year\n\nAPPROVAL STATUS FLOW\nPending with Lead → Recommended by Lead → Approved (or Rejected by Admin)\nDeclined by Lead requests include reschedule guidance from your primary Lead."
+  },
+  {
+    "id": "DOC003",
+    "title": "Frontend Architecture & Pure CSS Guidelines",
+    "category": "Engineering Specs",
+    "description": "Component structure, CSS custom properties, accessibility contrast standards, and responsive breakpoint conventions.",
+    "fileName": "Frontend-CSS-Standards.pdf",
+    "fileSize": "1.3 MB",
+    "pages": 18,
+    "updatedDate": "2026-12-02",
+    "author": "Priya Nair (Lead)",
+    "samplePreview": "ENGINEERING SPECIFICATION — UI STANDARDS\n\n1. DESIGN TOKENS\nUse semantic custom properties from src/styles/variables.css instead of hardcoded colors.\n\n2. ACCESSIBILITY CHECKLIST\n• WCAG AA 4.5:1 text contrast on buttons, badges, and table headers\n• Keyboard focus-visible rings on all interactive triggers\n• ARIA labels on icon-only buttons and modals\n\n3. RESPONSIVE BREAKPOINTS\nDesktop (>=1200px) • Tablet (641px–1080px) • Mobile (<=640px)"
+  },
+  {
+    "id": "DOC004",
+    "title": "New Joiner 30-60-90 Day Onboarding Guide",
+    "category": "Onboarding Guides",
+    "description": "Step-by-step orientation checklist covering workspace setup, Lead check-ins, project shadowing, and first task delivery.",
+    "fileName": "Onboarding-Roadmap-30-60-90.pdf",
+    "fileSize": "1.1 MB",
+    "pages": 12,
+    "updatedDate": "2026-09-28",
+    "author": "Kavya Krishnan (HR)",
+    "samplePreview": "ONBOARDING ROADMAP\n\nFIRST 30 DAYS\n• Complete profile information, skills tags, and resume upload.\n• Review assigned project docs with your primary Lead.\n• Log daily task hours consistently in the monthly Timesheet.\n\nDAYS 31–60\n• Deliver assigned Sprint features and submit tasks for Lead review.\n\nDAYS 61–90\n• Own end-to-end tasks independently and contribute to QA/design reviews."
+  },
+  {
+    "id": "DOC005",
+    "title": "Task Review & Timesheet Logging Checklist",
+    "category": "Operations SOPs",
+    "description": "Best practices for writing concise work descriptions, estimating hours, and submitting tasks cleanly for Lead review.",
+    "fileName": "Task-Review-Checklist-SOP.pdf",
+    "fileSize": "540 KB",
+    "pages": 6,
+    "updatedDate": "2026-12-12",
+    "author": "Vikram Desai (Lead)",
+    "samplePreview": "TASK LIFECYCLE SOP\n\nSTATUS COLORS\n• Pending — Grey\n• In Progress — Blue\n• Submitted for Review — Orange\n• Completed — Green\n• On Hold — Yellow\n\nBEFORE SUBMITTING FOR REVIEW\n1. Log actual working hours accurately.\n2. Write a concise summary of changes completed.\n3. Verify due dates and respond promptly if returned for correction."
+  },
+  {
+    "id": "DOC006",
+    "title": "SamvidTrax Brand Identity & Presentation Kit",
+    "category": "Brand & Templates",
+    "description": "Approved color palette, typography scale, slide deck layout tips, and logo spacing guidelines.",
+    "fileName": "SamvidTrax-Brand-Guide.pdf",
+    "fileSize": "3.8 MB",
+    "pages": 24,
+    "updatedDate": "2026-11-05",
+    "author": "Ananya Iyer (Design)",
+    "samplePreview": "BRAND IDENTITY GUIDE\n\nPALETTE\n• Primary Blue: #2563EB\n• Dark Navy: #0F172A\n• Canvas Background: #F8FAFC\n• Neutral Border: #E2E8F0\n\nTYPOGRAPHY\nPrimary UI Font: Inter (400 / 500 / 600 / 700 / 800)\nUse crisp tabular numerals for hours, counts, and KPI cards."
+  }
+]

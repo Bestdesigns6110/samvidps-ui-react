@@ -1,0 +1,101 @@
+[
+  {
+    "id": "NTF001",
+    "targetRoles": ["lead"],
+    "targetUserId": "EMP002",
+    "title": "Leave request pending with Lead",
+    "message": "Sneha Verma requested 2 days Sick Leave (Dec 28 – Dec 29).",
+    "category": "leave",
+    "read": false,
+    "timestamp": "2026-12-22T16:40:00Z",
+    "link": "/leaves"
+  },
+  {
+    "id": "NTF002",
+    "targetRoles": ["lead"],
+    "targetUserId": "EMP002",
+    "title": "Leave request pending with Lead",
+    "message": "Rohan Kulkarni requested 3 days Earned Leave (Dec 29 – Dec 31).",
+    "category": "leave",
+    "read": false,
+    "timestamp": "2026-12-20T14:20:00Z",
+    "link": "/leaves"
+  },
+  {
+    "id": "NTF003",
+    "targetRoles": ["lead"],
+    "targetUserId": "EMP002",
+    "title": "Task submitted for your review",
+    "message": "Rohan Kulkarni submitted TSK021 (Patient intake mobile flow QA).",
+    "category": "task",
+    "read": false,
+    "timestamp": "2026-12-23T17:10:00Z",
+    "link": "/tasks"
+  },
+  {
+    "id": "NTF004",
+    "targetRoles": ["admin"],
+    "targetUserId": "EMP013",
+    "title": "2 recommended leaves awaiting HR approval",
+    "message": "LEV003 (Ananya Iyer) and LEV008 (Siddharth Rao) were recommended by their Leads.",
+    "category": "leave",
+    "read": false,
+    "timestamp": "2026-12-21T17:00:00Z",
+    "link": "/leaves"
+  },
+  {
+    "id": "NTF005",
+    "targetRoles": ["ceo"],
+    "targetUserId": null,
+    "title": "Upcoming deadline: PRJ001",
+    "message": "Enterprise Core Banking Portal delivery target is Jan 15, 2027.",
+    "category": "project",
+    "read": false,
+    "timestamp": "2026-12-23T09:15:00Z",
+    "link": "/projects/PRJ001"
+  },
+  {
+    "id": "NTF006",
+    "targetRoles": ["employee"],
+    "targetUserId": "EMP003",
+    "title": "Leave application pending with Lead",
+    "message": "Your Earned Leave (LEV001) for Dec 29–31 is awaiting Lead recommendation.",
+    "category": "leave",
+    "read": false,
+    "timestamp": "2026-12-20T14:25:00Z",
+    "link": "/leaves"
+  },
+  {
+    "id": "NTF007",
+    "targetRoles": ["employee"],
+    "targetUserId": "EMP003",
+    "title": "TSK021 submitted for review",
+    "message": "Priya Nair has been notified to review Patient intake mobile flow QA.",
+    "category": "task",
+    "read": false,
+    "timestamp": "2026-12-23T17:12:00Z",
+    "link": "/my-tasks"
+  },
+  {
+    "id": "NTF008",
+    "targetRoles": ["ceo", "admin", "lead"],
+    "targetUserId": null,
+    "title": "PRJ003 completed ahead of target",
+    "message": "Omnichannel Inventory Engine signed off by NovaRetail Global.",
+    "category": "project",
+    "read": true,
+    "timestamp": "2026-11-30T18:00:00Z",
+    "link": "/projects/PRJ003"
+  },
+  {
+    "id": "NTF009",
+    "targetRoles": ["ceo", "admin"],
+    "targetUserId": null,
+    "title": "Employee directory synced",
+    "message": "13 total employees across 7 departments with updated skills and reporting Leads.",
+    "category": "employee",
+    "read": false,
+    "timestamp": "2026-12-24T08:00:00Z",
+    "link": "/employees"
+  }
+]

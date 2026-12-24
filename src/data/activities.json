@@ -1,0 +1,128 @@
+[
+  {
+    "id": "ACT001",
+    "actorId": "EMP003",
+    "category": "task",
+    "title": "Logged 6.0 hrs on Dec 24 timesheet",
+    "description": "Updated TSK001 (3.5h) and TSK006 (2.5h) work descriptions",
+    "projectId": "PRJ001",
+    "timestamp": "2026-12-24T17:15:00Z"
+  },
+  {
+    "id": "ACT002",
+    "actorId": "EMP003",
+    "category": "task",
+    "title": "Submitted TSK021 for Lead review",
+    "description": "Patient intake mobile flow QA ready for Priya Nair approval",
+    "projectId": "PRJ002",
+    "timestamp": "2026-12-23T17:10:00Z"
+  },
+  {
+    "id": "ACT003",
+    "actorId": "EMP007",
+    "category": "leave",
+    "title": "Submitted Sick Leave request (LEV002)",
+    "description": "2 days requested (Dec 28–29) — Pending with Lead",
+    "projectId": "PRJ001",
+    "timestamp": "2026-12-22T16:40:00Z"
+  },
+  {
+    "id": "ACT004",
+    "actorId": "EMP002",
+    "category": "leave",
+    "title": "Recommended Casual Leave LEV003",
+    "description": "Forwarded Ananya Iyer's request to HR Admin for final approval",
+    "projectId": "PRJ002",
+    "timestamp": "2026-12-21T15:10:00Z"
+  },
+  {
+    "id": "ACT005",
+    "actorId": "EMP004",
+    "category": "leave",
+    "title": "Recommended Earned Leave LEV008",
+    "description": "Forwarded Siddharth Rao's request to HR Admin",
+    "projectId": "PRJ004",
+    "timestamp": "2026-12-20T16:00:00Z"
+  },
+  {
+    "id": "ACT006",
+    "actorId": "EMP003",
+    "category": "leave",
+    "title": "Submitted Earned Leave request (LEV001)",
+    "description": "3 days requested from Dec 29 to Dec 31 — Pending with Lead",
+    "projectId": "PRJ001",
+    "timestamp": "2026-12-20T14:20:00Z"
+  },
+  {
+    "id": "ACT007",
+    "actorId": "EMP006",
+    "category": "task",
+    "title": "Submitted TSK002 for Lead review",
+    "description": "Build SSO SAML callback validation reached 92% completion",
+    "projectId": "PRJ001",
+    "timestamp": "2026-12-19T11:05:00Z"
+  },
+  {
+    "id": "ACT008",
+    "actorId": "EMP004",
+    "category": "task",
+    "title": "Returned TSK013 for correction",
+    "description": "Requested failover DNS TTL documentation update",
+    "projectId": "PRJ004",
+    "timestamp": "2026-12-18T17:15:00Z"
+  },
+  {
+    "id": "ACT009",
+    "actorId": "EMP001",
+    "category": "project",
+    "title": "Updated PRJ006 status to On Hold",
+    "description": "Instant Settlement API Gateway awaiting compliance sign-off",
+    "projectId": "PRJ006",
+    "timestamp": "2026-12-18T15:30:00Z"
+  },
+  {
+    "id": "ACT010",
+    "actorId": "EMP013",
+    "category": "leave",
+    "title": "Approved Sick Leave LEV004",
+    "description": "Final HR approval granted for Rohan Kulkarni (Dec 14–15)",
+    "projectId": "PRJ001",
+    "timestamp": "2026-12-14T11:20:00Z"
+  },
+  {
+    "id": "ACT011",
+    "actorId": "EMP002",
+    "category": "task",
+    "title": "Approved task TSK007",
+    "description": "Prescription refill UX prototypes delivered by Ananya Iyer",
+    "projectId": "PRJ002",
+    "timestamp": "2026-12-10T18:00:00Z"
+  },
+  {
+    "id": "ACT012",
+    "actorId": "EMP013",
+    "category": "leave",
+    "title": "Rejected Sick Leave LEV010",
+    "description": "Advised Arjun Patel to re-apply under Personal Leave",
+    "projectId": "PRJ004",
+    "timestamp": "2026-12-04T10:15:00Z"
+  },
+  {
+    "id": "ACT013",
+    "actorId": "EMP002",
+    "category": "project",
+    "title": "Closed PRJ003 delivery milestone",
+    "description": "Omnichannel Inventory Engine handed over to NovaRetail Global",
+    "projectId": "PRJ003",
+    "timestamp": "2026-11-24T17:30:00Z"
+  },
+  {
+    "id": "ACT014",
+    "actorId": "EMP013",
+    "category": "employee",
+    "title": "Updated EMP012 status to Inactive",
+    "description": "Karan Malhotra transitioned off active directory roster",
+    "projectId": null,
+    "timestamp": "2026-11-19T12:00:00Z"
+  }
+]

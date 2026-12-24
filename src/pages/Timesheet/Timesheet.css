@@ -1,0 +1,223 @@
+/* ==========================================================================
+   Monthly Calendar Timesheet Management Styles
+   ========================================================================== */
+
+.ts-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ts-month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ts-month-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--color-text);
+  min-width: 170px;
+  text-align: center;
+  letter-spacing: -0.02em;
+}
+
+.ts-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.ts-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ts-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.ts-calendar-wrap {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+}
+
+.ts-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ts-weekday {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-secondary);
+}
+
+.ts-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.ts-cell {
+  min-height: 112px;
+  padding: 8px;
+  border-right: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), box-shadow var(--transition-fast);
+  text-align: left;
+  overflow: hidden;
+}
+
+.ts-cell:nth-child(7n) {
+  border-right: none;
+}
+
+.ts-cell:hover:not(.empty) {
+  background: #F4F8FF;
+}
+
+.ts-cell.empty {
+  background: #FAFCFE;
+  cursor: default;
+}
+
+.ts-cell.today {
+  background: #EFF6FF;
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+.ts-cell.on-leave {
+  background: #F0FDF4;
+}
+
+.ts-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ts-date-num {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ts-cell.today .ts-date-num {
+  background: var(--color-primary);
+  color: #FFFFFF;
+}
+
+.ts-daily-hours {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ts-leave-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #DCFCE7;
+  color: #166534;
+  border: 1px solid #BBF7D0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ts-task-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #FFFFFF;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ts-task-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ts-task-chip-hr {
+  flex-shrink: 0;
+  opacity: 0.92;
+  font-variant-numeric: tabular-nums;
+}
+
+.ts-more-pill {
+  font-size: 10px;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  padding-left: 2px;
+}
+
+.ts-status-dot-legend-leave {
+  background: #16A34A;
+  border: 2px solid #BBF7D0;
+}
+
+@media (max-width: 900px) {
+  .ts-cell {
+    min-height: 78px;
+    padding: 5px;
+  }
+  .ts-task-chip-title {
+    display: none;
+  }
+  .ts-task-chip {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .ts-weekday {
+    font-size: 9.5px;
+    padding: 7px 2px;
+  }
+  .ts-daily-hours {
+    font-size: 9.5px;
+    padding: 1px 4px;
+  }
+}

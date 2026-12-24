@@ -1,0 +1,18 @@
+/* ==========================================================================
+   Project Assignment Management Styles
+   ========================================================================== */
+
+.assignment-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.assignment-notes {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  max-width: 240px;
+  line-height: 1.4;
+}

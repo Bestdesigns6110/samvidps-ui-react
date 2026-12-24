@@ -1,0 +1,281 @@
+/* ==========================================================================
+   Role-Based Dashboards — Hero Welcome, Bento KPIs, Timelines & Lists
+   ========================================================================== */
+
+.dash-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.dash-welcome-copy h1 {
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  color: var(--color-text);
+  letter-spacing: -0.025em;
+}
+
+.dash-welcome-copy p {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  margin-top: 4px;
+}
+
+.dash-kpi-grid-manager {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.dash-kpi-grid-supervisor {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.dash-kpi-grid-employee {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+/* Quick Action Tiles (Employee Dashboard) */
+.quick-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.quick-action-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  text-align: left;
+  transition: all var(--transition-fast);
+}
+
+.quick-action-tile:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.quick-action-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.quick-action-title {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.quick-action-sub {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+/* Activity Timeline */
+.activity-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.activity-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.activity-item:first-child {
+  padding-top: 2px;
+}
+
+.activity-item:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.activity-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.activity-icon.task { background: var(--color-primary-soft); color: var(--color-primary); }
+.activity-icon.leave { background: var(--color-warning-soft); color: var(--color-warning-hover); }
+.activity-icon.project { background: var(--color-success-soft); color: var(--color-success); }
+.activity-icon.assignment { background: var(--color-purple-soft); color: var(--color-purple); }
+.activity-icon.employee { background: var(--color-info-soft); color: var(--color-info); }
+.activity-icon.role { background: #F1F5F9; color: var(--color-navy); }
+
+.activity-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.activity-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.35;
+}
+
+.activity-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.activity-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  margin-top: 4px;
+}
+
+/* Deadline Rows */
+.deadline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.deadline-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  transition: all var(--transition-fast);
+}
+
+.deadline-item:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.deadline-item.overdue {
+  border-color: var(--color-danger-border);
+  background: #FFF7F7;
+}
+
+.deadline-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.deadline-date-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1.05;
+}
+
+.deadline-item.overdue .deadline-date-box {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+}
+
+.deadline-month {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.deadline-item.overdue .deadline-month {
+  color: var(--color-danger);
+}
+
+.deadline-day {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.deadline-item.overdue .deadline-day {
+  color: var(--color-danger);
+}
+
+/* Employee Project Cards */
+.project-mini-card {
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: all var(--transition-fast);
+}
+
+.project-mini-card:hover {
+  background: var(--color-surface);
+  border-color: var(--color-primary-border);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 1180px) {
+  .dash-kpi-grid-supervisor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quick-actions-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .dash-kpi-grid-manager,
+  .dash-kpi-grid-employee {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .dash-kpi-grid-manager,
+  .dash-kpi-grid-supervisor,
+  .dash-kpi-grid-employee,
+  .quick-actions-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

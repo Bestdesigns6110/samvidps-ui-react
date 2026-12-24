@@ -1,0 +1,93 @@
+[
+  {
+    "id": "PRJ001",
+    "name": "Enterprise Core Banking Portal",
+    "description": "Re-architecting the corporate treasury, approval workflows, and multi-currency ledger dashboard with SSO and audit compliance.",
+    "clientName": "Apex FinTech Corp",
+    "startDate": "2026-08-01",
+    "endDate": "2027-01-15",
+    "priority": "Critical",
+    "status": "In Progress",
+    "budget": 280000,
+    "isActive": true,
+    "createdDate": "2026-07-18"
+  },
+  {
+    "id": "PRJ002",
+    "name": "Patient Telehealth Suite v3",
+    "description": "Modernizing clinician scheduling, encrypted consultation rooms, prescription flows, and real-time triage analytics.",
+    "clientName": "Meridian Health Systems",
+    "startDate": "2026-09-10",
+    "endDate": "2027-02-28",
+    "priority": "High",
+    "status": "In Progress",
+    "budget": 195000,
+    "isActive": true,
+    "createdDate": "2026-08-29"
+  },
+  {
+    "id": "PRJ003",
+    "name": "Omnichannel Inventory Engine",
+    "description": "Unified warehouse stock reconciliation, automated reorder alerts, and regional fulfillment SLA dashboard across 42 stores.",
+    "clientName": "NovaRetail Global",
+    "startDate": "2026-05-01",
+    "endDate": "2026-11-30",
+    "priority": "High",
+    "status": "Completed",
+    "budget": 142000,
+    "isActive": true,
+    "createdDate": "2026-04-14"
+  },
+  {
+    "id": "PRJ004",
+    "name": "Fleet Telemetry Cloud Migration",
+    "description": "Zero-downtime migration of 18,000 IoT vehicle telemetry streams to Kubernetes with regional failover and observability.",
+    "clientName": "Crestline Logistics",
+    "startDate": "2026-10-01",
+    "endDate": "2027-03-20",
+    "priority": "Critical",
+    "status": "In Progress",
+    "budget": 320000,
+    "isActive": true,
+    "createdDate": "2026-09-15"
+  },
+  {
+    "id": "PRJ005",
+    "name": "Smart Grid Demand Analytics",
+    "description": "Forecasting workbench analyzing peak substation loads, anomaly detection alerts, and executive sustainability KPI reports.",
+    "clientName": "HelioGrid Energy",
+    "startDate": "2026-11-01",
+    "endDate": "2027-04-10",
+    "priority": "Medium",
+    "status": "In Progress",
+    "budget": 168000,
+    "isActive": true,
+    "createdDate": "2026-10-20"
+  },
+  {
+    "id": "PRJ006",
+    "name": "Instant Settlement API Gateway",
+    "description": "High-throughput merchant settlement orchestration layer with idempotency controls and reconciliation webhooks.",
+    "clientName": "OrbitPay Solutions",
+    "startDate": "2026-12-01",
+    "endDate": "2027-05-15",
+    "priority": "Medium",
+    "status": "On Hold",
+    "budget": 210000,
+    "isActive": true,
+    "createdDate": "2026-11-18"
+  },
+  {
+    "id": "PRJ007",
+    "name": "Legacy BI Warehouse Sunset",
+    "description": "Historical data archival, report deprecation roadmap, and final compliance sign-off for legacy on-premise analytics cubes.",
+    "clientName": "Verve Analytics",
+    "startDate": "2026-03-15",
+    "endDate": "2026-09-30",
+    "priority": "Low",
+    "status": "Completed",
+    "budget": 95000,
+    "isActive": false,
+    "createdDate": "2026-03-01"
+  }
+]

@@ -1,0 +1,53 @@
+/* ==========================================================================
+   Projects Module & Project Details Page Styles
+   ========================================================================== */
+
+.project-budget-pill {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.project-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.team-list-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.team-member-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  transition: all var(--transition-fast);
+  cursor: pointer;
+}
+
+.team-member-card:hover {
+  border-color: var(--color-primary-border);
+  background: var(--color-surface);
+}
+
+@media (max-width: 960px) {
+  .project-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .team-list-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .project-kpi-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

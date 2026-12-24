@@ -1,0 +1,308 @@
+import React from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import {
+  BarChart3,
+  Bell,
+  BookOpen,
+  Briefcase,
+  Calculator,
+  CalendarClock,
+  CalendarDays,
+  CheckSquare,
+  GitBranch,
+  LayoutDashboard,
+  LogOut,
+  Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  ShieldCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useData } from '../../context/DataContext';
+import { ROLE_META } from '../../utils/constants';
+import { Avatar } from '../Common/Avatar';
+import './Sidebar.css';
+
+export function BrandLogo() {
+  return (
+    <span className="brand-logo" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+        <path
+          d="M4 6.5C4 5.12 5.12 4 6.5 4H12.5C13.88 4 15 5.12 15 6.5V8.5H8.5C7.12 8.5 6 9.62 6 11V14H4V6.5Z"
+          fill="#FFFFFF"
+        />
+        <path
+          d="M9 11.5C9 10.12 10.12 9 11.5 9H17.5C18.88 9 20 10.12 20 11.5V17.5C20 18.88 18.88 20 17.5 20H11.5C10.12 20 9 18.88 9 17.5V11.5Z"
+          fill="#93C5FD"
+          fillOpacity="0.92"
+        />
+        <circle cx="14.5" cy="14.5" r="2.2" fill="#0F172A" />
+      </svg>
+    </span>
+  );
+}
+
+export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
+  const { currentUser, roleType, logout } = useAuth();
+  const { leaves, notifications, getSupervisorTeamIds } = useData();
+  const navigate = useNavigate();
+
+  const pendingLeaveBadge = React.useMemo(() => {
+    if (!currentUser) return 0;
+    if (roleType === 'lead') {
+      const teamIds = new Set(getSupervisorTeamIds(currentUser.id));
+      return leaves.filter((l) => l.status === 'Pending with Lead' && teamIds.has(l.employeeId)).length;
+    }
+    if (roleType === 'admin') {
+      return leaves.filter((l) => l.status === 'Recommended by Lead').length;
+    }
+    if (roleType === 'employee') {
+      return leaves.filter(
+        (l) =>
+          (l.status === 'Pending with Lead' || l.status === 'Recommended by Lead') &&
+          l.employeeId === currentUser.id
+      ).length;
+    }
+    return 0;
+  }, [roleType, currentUser, leaves, getSupervisorTeamIds]);
+
+  const unreadNotifBadge = React.useMemo(() => {
+    if (!currentUser) return 0;
+    return notifications.filter((n) => {
+      if (n.read) return false;
+      if (n.targetUserId) return n.targetUserId === currentUser.id;
+      return (n.targetRoles || []).includes(roleType);
+    }).length;
+  }, [notifications, currentUser, roleType]);
+
+  // Exclusive 5-item sidebar menu for Employee Dashboard (per specification)
+  const employeeSections = [
+    {
+      label: 'My Workspace',
+      items: [
+        { to: '/my-tasks', label: 'Assigned Projects / Tasks', icon: CheckSquare },
+        { to: '/timesheet', label: 'Timesheet', icon: CalendarDays },
+        {
+          to: '/leaves',
+          label: 'Leave Application',
+          icon: CalendarClock,
+          badge: pendingLeaveBadge > 0 ? pendingLeaveBadge : null,
+        },
+        { to: '/library', label: 'Library', icon: BookOpen },
+        { to: '/calculator', label: 'Calculator', icon: Calculator },
+      ],
+    },
+  ];
+
+  // CEO, Admin (HR), and Lead (Supervisor) navigation sections
+  const managementSections = [
+    {
+      label: 'Workspace',
+      items: [
+        {
+          to: '/dashboard',
+          label: 'Dashboard',
+          icon: LayoutDashboard,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/employees',
+          label: 'Employees',
+          icon: Users,
+          roles: ['ceo', 'admin'],
+        },
+        {
+          to: '/hierarchy',
+          label: 'Org Hierarchy',
+          icon: Network,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/projects',
+          label: 'Projects',
+          icon: Briefcase,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/assignments',
+          label: 'Project Assignments',
+          icon: GitBranch,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/tasks',
+          label: 'Task Management',
+          icon: CheckSquare,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/timesheet',
+          label: 'Timesheet',
+          icon: CalendarDays,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/leaves',
+          label: 'Leave Management',
+          icon: CalendarClock,
+          roles: ['ceo', 'admin', 'lead'],
+          badge: pendingLeaveBadge > 0 ? pendingLeaveBadge : null,
+        },
+      ],
+    },
+    {
+      label: 'Governance & Insights',
+      items: [
+        {
+          to: '/roles',
+          label: 'Roles & Permissions',
+          icon: ShieldCheck,
+          roles: ['ceo', 'admin'],
+        },
+        {
+          to: '/notifications',
+          label: 'Notifications & Activity',
+          icon: Bell,
+          roles: ['ceo', 'admin', 'lead'],
+          badge: unreadNotifBadge > 0 ? unreadNotifBadge : null,
+        },
+        {
+          to: '/reports',
+          label: 'Reports & Analytics',
+          icon: BarChart3,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/settings',
+          label: 'Settings',
+          icon: Settings,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+      ],
+    },
+  ];
+
+  const navSections = roleType === 'employee' ? employeeSections : managementSections;
+  const roleInfo = ROLE_META[roleType] || { label: roleType, designation: 'User' };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  return (
+    <aside
+      className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}
+      aria-label="Primary Navigation"
+    >
+      <div className="sidebar-brand">
+        <NavLink to="/dashboard" className="brand-link" onClick={onCloseMobile}>
+          <BrandLogo />
+          {!collapsed && (
+            <div className="brand-copy">
+              <span className="brand-name">SamvidTrax</span>
+              <span className="brand-tagline">Enterprise Suite</span>
+            </div>
+          )}
+        </NavLink>
+
+        {!collapsed && (
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={onToggleCollapse}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+          >
+            <PanelLeftClose size={16} />
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="sidebar-mobile-close"
+          onClick={onCloseMobile}
+          aria-label="Close navigation menu"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      {collapsed && (
+        <div className="sidebar-expand-row">
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={onToggleCollapse}
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+          >
+            <PanelLeftOpen size={16} />
+          </button>
+        </div>
+      )}
+
+      <nav className="sidebar-nav">
+        {navSections.map((section) => {
+          const visibleItems = section.items.filter(
+            (item) => !item.roles || item.roles.includes(roleType)
+          );
+          if (visibleItems.length === 0) return null;
+          return (
+            <div key={section.label} className="nav-section">
+              <div className="nav-section-label">{section.label}</div>
+              {visibleItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    onClick={onCloseMobile}
+                    title={collapsed ? item.label : undefined}
+                    className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  >
+                    <span className="nav-item-icon">
+                      <Icon size={18} strokeWidth={1.9} />
+                    </span>
+                    {!collapsed && <span className="nav-item-label">{item.label}</span>}
+                    {!collapsed && item.badge && (
+                      <span className="nav-item-badge">{item.badge}</span>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="sidebar-footer">
+        <div className="sidebar-role-card">
+          <Avatar name={currentUser?.fullName} src={currentUser?.profileImage} size="sm" />
+          {!collapsed && (
+            <>
+              <div className="sidebar-role-info">
+                <div className="sidebar-role-name">{currentUser?.fullName}</div>
+                <div className="sidebar-role-tier">
+                  {roleInfo.label} ({roleInfo.designation})
+                </div>
+              </div>
+              <button
+                type="button"
+                className="sidebar-logout-btn"
+                onClick={handleLogout}
+                title="Log out"
+                aria-label="Log out"
+              >
+                <LogOut size={16} />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}

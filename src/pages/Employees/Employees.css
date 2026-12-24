@@ -1,0 +1,41 @@
+/* ==========================================================================
+   Employees Module & Details Page Styles
+   ========================================================================== */
+
+.emp-profile-upload {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+
+.emp-section-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.emp-leave-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .emp-section-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .emp-leave-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .emp-leave-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
