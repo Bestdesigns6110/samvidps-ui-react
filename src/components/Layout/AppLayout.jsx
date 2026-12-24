@@ -25,9 +25,8 @@ export function AppLayout() {
         <main className="app-content">
           <Outlet />
         </main>
-        <footer className="app-footer">
-          <span>© 2026 SamvidTrax Technologies Pvt. Ltd. • Internal Operations Platform</span>
-          <span>Pure React + Custom CSS • LocalStorage Workspace</span>
+        <footer className="app-footer text-center">
+          <span>© 2026 SamvidTrax Technologies Pvt. Ltd. • <a href='https://bestdesigns.in/'>Bestdesigns.in</a></span>
         </footer>
       </div>
     </div>

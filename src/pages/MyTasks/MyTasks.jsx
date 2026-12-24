@@ -102,14 +102,14 @@ export function MyTasks() {
       <div className="page-header">
         <div className="page-header-left">
           <h1 className="page-title">Assigned Projects &amp; Tasks</h1>
-          <p className="page-subtitle">
+          {/* <p className="page-subtitle">
             View assigned deliverables, log daily work descriptions &amp; hours (auto-synced to
             Timesheet), and submit completed tasks for Lead review.
-          </p>
+          </p> */}
         </div>
       </div>
 
-      <div className="grid-kpi-4">
+      {/* <div className="grid-kpi-4">
         <StatCard label="Assigned Projects" value={myProjects.length} icon={Briefcase} tone="blue" hint="Active project allocations" />
         <StatCard label="My Tasks" value={myTasks.length} icon={CheckSquare} tone="purple" hint="Open & completed" />
         <StatCard
@@ -126,10 +126,10 @@ export function MyTasks() {
           tone="green"
           hint="Sent or approved"
         />
-      </div>
+      </div> */}
 
       {/* Assigned Projects Cards */}
-      <div className="panel">
+      {/* <div className="panel">
         <div className="panel-header">
           <h3 className="panel-title">Assigned Projects</h3>
         </div>
@@ -165,7 +165,7 @@ export function MyTasks() {
             </div>
           )}
         </div>
-      </div>
+      </div> */}
 
       {/* Assigned Tasks Table */}
       <div className="panel">

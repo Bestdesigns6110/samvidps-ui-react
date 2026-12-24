@@ -5,6 +5,7 @@ import {
   Ruler,
   Trash2,
 } from 'lucide-react';
+import { FeetInchCalculator } from './FeetInchCalculator';
 import './Calculator.css';
 
 function formatNum(num) {
@@ -13,7 +14,7 @@ function formatNum(num) {
 }
 
 export function Calculator() {
-  const [mode, setMode] = useState('standard'); // standard | feet-inch
+  const [mode, setMode] = useState('feet-inch'); // standard | feet-inch
 
   // Standard Calculator State
   const [display, setDisplay] = useState('0');
@@ -270,187 +271,7 @@ export function Calculator() {
           </div>
         </div>
       ) : (
-        <div className="flex-col gap-5">
-          <div className="info-banner">
-            <Ruler size={18} />
-            <span>
-              <strong>Conversion Rule:</strong> 1 Foot = 12 Inches. All conversions update live as
-              you type.
-            </span>
-          </div>
-
-          <div className="grid-2">
-            {/* Feet to Inches */}
-            <div className="panel panel-padded flex-col gap-3">
-              <h3 className="panel-title">Feet → Inches</h3>
-              <div className="form-group">
-                <label className="form-label" htmlFor="fi-feet-only">Feet</label>
-                <input
-                  id="fi-feet-only"
-                  type="number"
-                  className="form-control"
-                  value={feetOnly}
-                  onChange={(e) => setFeetOnly(e.target.value)}
-                />
-              </div>
-              <div className="fi-result-box">
-                <span className="fi-result-label">Equivalent Inches</span>
-                <span className="fi-result-val">{feetToInchesResult} in</span>
-              </div>
-            </div>
-
-            {/* Inches to Feet */}
-            <div className="panel panel-padded flex-col gap-3">
-              <h3 className="panel-title">Inches → Feet</h3>
-              <div className="form-group">
-                <label className="form-label" htmlFor="fi-in-only">Inches</label>
-                <input
-                  id="fi-in-only"
-                  type="number"
-                  className="form-control"
-                  value={inchesOnly}
-                  onChange={(e) => setInchesOnly(e.target.value)}
-                />
-              </div>
-              <div className="fi-result-box">
-                <span className="fi-result-label">
-                  {inchesToFtPart} ft {inchesToInPart} in
-                </span>
-                <span className="fi-result-val">{inchesToFeetDec} ft</span>
-              </div>
-            </div>
-
-            {/* Feet & Inches to Decimal Feet */}
-            <div className="panel panel-padded flex-col gap-3">
-              <h3 className="panel-title">Feet &amp; Inches → Decimal Feet</h3>
-              <div className="form-grid">
-                <div className="form-group">
-                  <label className="form-label" htmlFor="fi-ft-in-ft">Feet</label>
-                  <input
-                    id="fi-ft-in-ft"
-                    type="number"
-                    className="form-control"
-                    value={ftInFeet}
-                    onChange={(e) => setFtInFeet(e.target.value)}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="fi-ft-in-in">Inches</label>
-                  <input
-                    id="fi-ft-in-in"
-                    type="number"
-                    className="form-control"
-                    value={ftInInches}
-                    onChange={(e) => setFtInInches(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="fi-result-box">
-                <span className="fi-result-label">Decimal Feet</span>
-                <span className="fi-result-val">{ftInDecimalResult} ft</span>
-              </div>
-            </div>
-
-            {/* Decimal Feet to Feet & Inches */}
-            <div className="panel panel-padded flex-col gap-3">
-              <h3 className="panel-title">Decimal Feet → Feet &amp; Inches</h3>
-              <div className="form-group">
-                <label className="form-label" htmlFor="fi-dec-ft">Decimal Feet</label>
-                <input
-                  id="fi-dec-ft"
-                  type="number"
-                  step="0.01"
-                  className="form-control"
-                  value={decFeet}
-                  onChange={(e) => setDecFeet(e.target.value)}
-                />
-              </div>
-              <div className="fi-result-box">
-                <span className="fi-result-label">Feet &amp; Inches</span>
-                <span className="fi-result-val">
-                  {decSign}
-                  {decToFtPart} ft {decToInPart} in
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Add & Subtract Feet-Inch Measurements */}
-          <div className="panel panel-padded flex-col gap-4">
-            <div className="flex items-center justify-between flex-wrap gap-3">
-              <h3 className="panel-title">Add / Subtract Feet–Inch Measurements</h3>
-              <div className="tab-bar">
-                <button
-                  type="button"
-                  className={`tab-btn ${fiOp === 'add' ? 'active' : ''}`}
-                  onClick={() => setFiOp('add')}
-                >
-                  Add (+)
-                </button>
-                <button
-                  type="button"
-                  className={`tab-btn ${fiOp === 'sub' ? 'active' : ''}`}
-                  onClick={() => setFiOp('sub')}
-                >
-                  Subtract (−)
-                </button>
-              </div>
-            </div>
-
-            <div className="grid-2">
-              <div className="form-grid">
-                <div className="form-group">
-                  <label className="form-label">Measurement 1 (Feet)</label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    value={m1Feet}
-                    onChange={(e) => setM1Feet(e.target.value)}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Measurement 1 (Inches)</label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    value={m1Inches}
-                    onChange={(e) => setM1Inches(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="form-grid">
-                <div className="form-group">
-                  <label className="form-label">Measurement 2 (Feet)</label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    value={m2Feet}
-                    onChange={(e) => setM2Feet(e.target.value)}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Measurement 2 (Inches)</label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    value={m2Inches}
-                    onChange={(e) => setM2Inches(e.target.value)}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="fi-result-box">
-              <span className="fi-result-label">
-                {m1Feet}&apos;{m1Inches}&quot; {fiOp === 'add' ? '+' : '−'} {m2Feet}&apos;{m2Inches}&quot; ({diffTotalIn.toFixed(2)} total inches)
-              </span>
-              <span className="fi-result-val">
-                {resSign}
-                {resFeet} ft {resInches} in
-              </span>
-            </div>
-          </div>
-        </div>
+        <FeetInchCalculator />
       )}
     </div>
   );
