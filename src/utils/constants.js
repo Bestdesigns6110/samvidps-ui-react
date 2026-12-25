@@ -114,16 +114,16 @@ export const LIBRARY_CATEGORIES = [
 export const REFERENCE_TODAY = '2026-12-24';
 
 export const CHART_COLORS = {
-  primary: '#2563EB',
-  indigo: '#4F46E5',
+  primary: '#004071',
+  indigo: '#005B9E',
   sky: '#0284C7',
   success: '#16A34A',
   orange: '#EA580C',
   warning: '#EAB308',
-  danger: '#EF4444',
+  danger: '#C4161C',
   purple: '#7C3AED',
   slate: '#64748B',
-  navy: '#0F172A',
+  navy: '#002847',
 };
 
 export const DEMO_ACCOUNTS = [

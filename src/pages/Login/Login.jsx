@@ -3,20 +3,30 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
-  CheckCircle2,
+  BarChart3,
+  Crown,
   Eye,
   EyeOff,
   Lock,
+  LogIn,
   ShieldCheck,
-  Sparkles,
+  User,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { DEMO_ACCOUNTS } from '../../utils/constants';
-import { BrandLogo } from '../../components/Sidebar/Sidebar';
 import { Modal } from '../../components/Modals/Modal';
 import { FormInput } from '../../components/Forms/FormControls';
+import samvidLogo from '../../assets/samvid-logo.png';
 import './Login.css';
+
+const DEMO_ICONS = {
+  ceo: Crown,
+  admin: ShieldCheck,
+  lead: Users,
+  employee: User,
+};
 
 export function Login() {
   const { isAuthenticated, login } = useAuth();
@@ -84,73 +94,57 @@ export function Login() {
   };
 
   return (
-    <div className="login-shell">
-      {/* Left Enterprise Brand Panel */}
-      <section className="login-brand-panel" aria-label="Platform Overview">
-        <div className="login-grid-bg" aria-hidden="true" />
-        <div className="login-glow-orb" aria-hidden="true" />
-        <div className="login-glow-orb-2" aria-hidden="true" />
+    <div className="login-stage">
+      {/* Decorative Abstract Background Shapes */}
+      <div className="login-bg-wave login-bg-wave-1" aria-hidden="true" />
+      <div className="login-bg-wave login-bg-wave-2" aria-hidden="true" />
+      <div className="login-ring-group login-ring-tl" aria-hidden="true">
+        <span className="login-ring-solid" />
+        <span className="login-ring-mid" />
+        <span className="login-ring-outer" />
+      </div>
+      <div className="login-ring-group login-ring-br" aria-hidden="true">
+        <span className="login-ring-solid" />
+        <span className="login-ring-mid" />
+        <span className="login-ring-outer" />
+      </div>
+      <div className="login-dot-grid login-dots-tr" aria-hidden="true" />
+      <div className="login-dot-grid login-dots-bl" aria-hidden="true" />
 
-        <div className="login-brand-top">
-          <BrandLogo />
-          <div>
-            <div className="login-brand-title">SamvidTrax</div>
-            <div className="login-brand-sub">Enterprise Operations Suite</div>
+      <div className="login-center-wrap">
+        {/* Top Centered Brand Identity */}
+        <header className="login-brand-header">
+          <img src={samvidLogo} alt="Samvid" className="login-brand-logo-img" />
+          <div className="login-brand-tagline">
+            <span className="login-tagline-line" aria-hidden="true" />
+            <span>Enterprise Operations Suite</span>
+            <span className="login-tagline-line" aria-hidden="true" />
           </div>
-        </div>
+        </header>
 
-        <div className="login-hero-copy">
-          <span className="login-eyebrow">
-            <Sparkles size={13} />
-            Unified Workforce &amp; Delivery Platform
-          </span>
-          <h1 className="login-headline">
-            Precision control over teams, projects, and execution.
-          </h1>
-          <p className="login-desc">
-            Empower CEO (Overall), Admin (HR), Lead (Supervisor), and Employees with tailored
-            dashboards, org hierarchy, task review workflows, monthly timesheets, and multi-stage
-            leave approvals — all inside one refined workspace.
-          </p>
+        {/* Centered Elevated Login Card */}
+        <main className="login-card-v2 animate-slide-up">
+          <div className="login-card-corner" aria-hidden="true" />
 
-          <div className="login-stats-row">
-            <div className="login-stat-box">
-              <div className="login-stat-val">4 Roles</div>
-              <div className="login-stat-lbl">CEO, HR, Lead, Employee</div>
+          {/* Card Header with Shield Orbit Emblem */}
+          <div className="login-card-top">
+            <div className="login-shield-emblem" aria-hidden="true">
+              <span className="login-orbit login-orbit-1" />
+              <span className="login-orbit login-orbit-2" />
+              <div className="login-shield-inner">
+                <ShieldCheck size={34} strokeWidth={1.7} />
+                <Lock size={13} className="login-shield-lock" strokeWidth={2.4} />
+              </div>
             </div>
-            <div className="login-stat-box">
-              <div className="login-stat-val">12+ Views</div>
-              <div className="login-stat-lbl">Tasks, Timesheet &amp; Leaves</div>
-            </div>
-            <div className="login-stat-box">
-              <div className="login-stat-val">100%</div>
-              <div className="login-stat-lbl">Static LocalStorage sync</div>
-            </div>
-          </div>
-        </div>
 
-        <div className="login-features">
-          <span className="login-feature-item">
-            <ShieldCheck size={16} />
-            Granular Role Security
-          </span>
-          <span className="login-feature-item">
-            <CheckCircle2 size={16} />
-            Real-time KPI Analytics
-          </span>
-          <span className="login-feature-item">
-            <Lock size={16} />
-            Protected Route Access
-          </span>
-        </div>
-      </section>
+            <div className="login-header-divider" aria-hidden="true" />
 
-      {/* Right Sign-in Form */}
-      <section className="login-form-panel">
-        <div className="login-card animate-slide-up">
-          <div className="login-card-header">
-            <h2>Sign in to SamvidTrax</h2>
-            <p>Enter your corporate Employee ID and password to access your portal.</p>
+            <div className="login-card-heading">
+              <h2>
+                Sign in to <span>Samvid</span>
+              </h2>
+              <p>Enter your corporate Employee ID and password to access your portal.</p>
+            </div>
           </div>
 
           {error && (
@@ -160,26 +154,37 @@ export function Login() {
             </div>
           )}
 
-          <form className="login-form" onSubmit={handleSubmit} noValidate>
-            <FormInput
-              label="Employee ID"
-              name="employeeId"
-              value={employeeId}
-              onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
-              placeholder="e.g. EMP001"
-              autoComplete="username"
-              required
-            />
+          {/* Sign-In Form */}
+          <form className="login-form-v2" onSubmit={handleSubmit} noValidate>
+            <div className="login-field">
+              <label className="login-field-label" htmlFor="login-employee-id">
+                Employee ID <span className="form-required">*</span>
+              </label>
+              <div className="login-input-wrap">
+                <User size={17} className="login-input-icon" aria-hidden="true" />
+                <input
+                  id="login-employee-id"
+                  type="text"
+                  className="login-input"
+                  value={employeeId}
+                  onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
+                  placeholder="EMP001"
+                  autoComplete="username"
+                  required
+                />
+              </div>
+            </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="login-password">
+            <div className="login-field">
+              <label className="login-field-label" htmlFor="login-password">
                 Password <span className="form-required">*</span>
               </label>
-              <div className="password-wrap">
+              <div className="login-input-wrap">
+                <Lock size={17} className="login-input-icon" aria-hidden="true" />
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
-                  className="form-control"
+                  className="login-input has-trailing"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
@@ -187,68 +192,93 @@ export function Login() {
                 />
                 <button
                   type="button"
-                  className="password-toggle"
+                  className="login-eye-btn"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
             </div>
 
-            <div className="login-row-between">
-              <label className="checkbox-wrap">
+            <div className="login-options-row">
+              <label className="login-remember">
                 <input
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
                 />
-                Remember me
+                <span>Remember me</span>
               </label>
               <button
                 type="button"
-                className="login-forgot-btn"
+                className="login-forgot-link"
                 onClick={() => setForgotOpen(true)}
               >
                 Forgot password?
               </button>
             </div>
 
-            <button
-              type="submit"
-              className="btn btn-primary btn-lg w-full"
-              disabled={submitting}
-            >
-              {submitting ? 'Signing in...' : 'Sign In to Workspace'}
-              <ArrowRight size={17} />
+            <button type="submit" className="login-submit-btn" disabled={submitting}>
+              <span>{submitting ? 'Signing in...' : 'Sign In to Workspace'}</span>
+              {/* <ArrowRight size={18} /> */}
+              <LogIn size={18} />
             </button>
           </form>
 
-          <div className="demo-box">
-            <div className="demo-box-title">
+          {/* Quick Demo Sign-In Section */}
+          <div className="login-demo-section">
+            <div className="login-demo-heading">
+              <span className="login-demo-line" aria-hidden="true" />
               <span>Quick Demo Sign-In</span>
-              <span style={{ fontWeight: 500, textTransform: 'none', letterSpacing: 0 }}>
-                Pass: <code>password123</code>
-              </span>
+              <span className="login-demo-line" aria-hidden="true" />
             </div>
-            <div className="demo-grid">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.employeeId}
-                  type="button"
-                  className={`demo-pill ${employeeId === acc.employeeId ? 'active' : ''}`}
-                  onClick={() => applyDemo(acc)}
-                >
-                  <span className="demo-pill-role">
-                    {acc.label} <span style={{ fontWeight: 500, color: '#64748B' }}>({acc.displayDesignation})</span>
-                  </span>
-                  <span className="demo-pill-id">{acc.employeeId}</span>
-                </button>
-              ))}
+
+            <div className="login-demo-grid">
+              {DEMO_ACCOUNTS.map((acc) => {
+                const IconComp = DEMO_ICONS[acc.roleType] || User;
+                const isActive = employeeId === acc.employeeId;
+                return (
+                  <button
+                    key={acc.employeeId}
+                    type="button"
+                    className={`login-demo-card ${isActive ? 'active' : ''}`}
+                    onClick={() => applyDemo(acc)}
+                  >
+                    <span className="login-demo-icon">
+                      <IconComp size={20} strokeWidth={2} />
+                    </span>
+                    <span className="login-demo-text">
+                      <span className="login-demo-role">
+                        {acc.label} <span className="login-demo-desig">({acc.displayDesignation})</span>
+                      </span>
+                      <span className="login-demo-id">{acc.employeeId}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-        </div>
-      </section>
+
+          {/* Bottom Trust Indicators */}
+          {/* <footer className="login-trust-bar">
+            <span className="login-trust-item">
+              <ShieldCheck size={15} />
+              Granular Role Security
+            </span>
+            <span className="login-trust-sep" aria-hidden="true" />
+            <span className="login-trust-item">
+              <BarChart3 size={15} />
+              Real-time KPI Analytics
+            </span>
+            <span className="login-trust-sep" aria-hidden="true" />
+            <span className="login-trust-item">
+              <Lock size={15} />
+              Protected Route Access
+            </span>
+          </footer> */}
+        </main>
+      </div>
 
       {/* Forgot Password Modal */}
       <Modal

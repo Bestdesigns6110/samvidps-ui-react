@@ -24,23 +24,13 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { ROLE_META } from '../../utils/constants';
 import { Avatar } from '../Common/Avatar';
+import samvidLogo from '../../assets/samvid-logo.png';
 import './Sidebar.css';
 
-export function BrandLogo() {
+export function BrandLogo({ size = 'md', className = '' }) {
   return (
-    <span className="brand-logo" aria-hidden="true">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-        <path
-          d="M4 6.5C4 5.12 5.12 4 6.5 4H12.5C13.88 4 15 5.12 15 6.5V8.5H8.5C7.12 8.5 6 9.62 6 11V14H4V6.5Z"
-          fill="#FFFFFF"
-        />
-        <path
-          d="M9 11.5C9 10.12 10.12 9 11.5 9H17.5C18.88 9 20 10.12 20 11.5V17.5C20 18.88 18.88 20 17.5 20H11.5C10.12 20 9 18.88 9 17.5V11.5Z"
-          fill="#93C5FD"
-          fillOpacity="0.92"
-        />
-        <circle cx="14.5" cy="14.5" r="2.2" fill="#0F172A" />
-      </svg>
+    <span className={`brand-logo brand-logo-${size} ${className}`.trim()}>
+      <img src={samvidLogo} alt="Samvid" className="brand-logo-img" />
     </span>
   );
 }
@@ -200,13 +190,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
     >
       <div className="sidebar-brand">
         <NavLink to="/dashboard" className="brand-link" onClick={onCloseMobile}>
-          <BrandLogo />
-          {!collapsed && (
-            <div className="brand-copy">
-              <span className="brand-name">SamvidTrax</span>
-              <span className="brand-tagline">Enterprise Suite</span>
-            </div>
-          )}
+          <BrandLogo size={collapsed ? 'sm' : 'md'} />
         </NavLink>
 
         {!collapsed && (

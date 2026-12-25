@@ -3,34 +3,37 @@
    ========================================================================== */
 
 :root {
-  /* Brand & Semantic Palette (Strictly aligned to Design Spec) */
-  --color-primary: #2563EB;
-  --color-primary-hover: #1D4ED8;
-  --color-primary-active: #1E40AF;
-  --color-primary-soft: #EFF6FF;
-  --color-primary-border: #BFDBFE;
-  --color-primary-glow: rgba(37, 99, 235, 0.16);
+  /* Brand & Semantic Palette (Aligned to Samvid Logo: #004071 & #C4161C) */
+  --brand-navy: #004071;
+  --brand-red: #C4161C;
 
-  --color-navy: #0F172A;
-  --color-navy-elevated: #1E293B;
-  --color-navy-hover: rgba(255, 255, 255, 0.06);
-  --color-navy-border: rgba(255, 255, 255, 0.08);
-  --color-navy-text: #CBD5E1;
-  --color-navy-muted: #94A3B8;
+  --color-primary: #004071;
+  --color-primary-hover: #00335C;
+  --color-primary-active: #002647;
+  --color-primary-soft: #EAF3FA;
+  --color-primary-border: #B9D3E8;
+  --color-primary-glow: rgba(0, 64, 113, 0.18);
 
-  --color-bg: #F8FAFC;
-  --color-bg-subtle: #F1F5F9;
+  --color-navy: #002847;
+  --color-navy-elevated: #003A66;
+  --color-navy-hover: rgba(255, 255, 255, 0.08);
+  --color-navy-border: rgba(255, 255, 255, 0.12);
+  --color-navy-text: #D7E5F2;
+  --color-navy-muted: #9CB8D0;
+
+  --color-bg: #F6F9FC;
+  --color-bg-subtle: #EDF2F7;
   --color-surface: #FFFFFF;
-  --color-surface-hover: #F8FAFC;
+  --color-surface-hover: #F6F9FC;
 
-  --color-text: #111827;
-  --color-text-secondary: #64748B;
-  --color-text-muted: #94A3B8;
+  --color-text: #0D1F2D;
+  --color-text-secondary: #52677A;
+  --color-text-muted: #8499AC;
   --color-text-inverse: #FFFFFF;
 
-  --color-border: #E2E8F0;
-  --color-border-strong: #CBD5E1;
-  --color-border-subtle: #F1F5F9;
+  --color-border: #DCE5EE;
+  --color-border-strong: #C2D1DF;
+  --color-border-subtle: #EDF2F7;
 
   --color-success: #16A34A;
   --color-success-hover: #15803D;
@@ -42,14 +45,14 @@
   --color-warning-soft: #FFFBEB;
   --color-warning-border: #FDE68A;
 
-  --color-danger: #EF4444;
-  --color-danger-hover: #DC2626;
-  --color-danger-soft: #FEF2F2;
-  --color-danger-border: #FECACA;
+  --color-danger: #C4161C;
+  --color-danger-hover: #A31217;
+  --color-danger-soft: #FDF2F2;
+  --color-danger-border: #F5C2C4;
 
-  --color-info: #0284C7;
-  --color-info-soft: #F0F9FF;
-  --color-info-border: #BAE6FD;
+  --color-info: #005B9E;
+  --color-info-soft: #EAF3FA;
+  --color-info-border: #B9D3E8;
 
   --color-purple: #7C3AED;
   --color-purple-soft: #F5F3FF;
