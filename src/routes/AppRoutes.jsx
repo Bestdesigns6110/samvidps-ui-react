@@ -5,6 +5,8 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { Login } from '../pages/Login/Login';
 import { Dashboard } from '../pages/Dashboard/Dashboard';
 import { Roles } from '../pages/Roles/Roles';
+import { BidRequests } from '../pages/BidRequests/BidRequests';
+import { Clients } from '../pages/Clients/Clients';
 import { Employees } from '../pages/Employees/Employees';
 import { EmployeeDetails } from '../pages/Employees/EmployeeDetails';
 import { Hierarchy } from '../pages/Hierarchy/Hierarchy';
@@ -43,6 +45,22 @@ export function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['ceo']}>
               <Roles />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/bid-requests"
+          element={
+            <ProtectedRoute allowedRoles={['ceo']}>
+              <BidRequests />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/clients"
+          element={
+            <ProtectedRoute allowedRoles={['ceo']}>
+              <Clients />
             </ProtectedRoute>
           }
         />

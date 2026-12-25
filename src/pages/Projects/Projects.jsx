@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Briefcase,
@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import { listClients } from '../../services/clientApi';
 import { PROJECT_PRIORITIES, PROJECT_STATUSES } from '../../utils/constants';
 import { formatDate } from '../../utils/formatters';
 import { generateNextId } from '../../utils/idGenerator';
@@ -29,7 +30,6 @@ import { ConfirmDialog } from '../../components/Modals/ConfirmDialog';
 import {
   DatePicker,
   FormInput,
-  FormSelect,
   FormTextarea,
 } from '../../components/Forms/FormControls';
 import './Projects.css';
@@ -43,6 +43,7 @@ const EMPTY_PROJECT = {
   priority: 'High',
   status: 'Planning',
   budget: '',
+  manHours: '',
   isActive: true,
 };
 
@@ -61,6 +62,7 @@ export function Projects() {
   } = useData();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -72,11 +74,75 @@ export function Projects() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProj, setEditingProj] = useState(null);
+  const [sourceBidRequest, setSourceBidRequest] = useState(null);
   const [confirmProj, setConfirmProj] = useState(null);
   const [form, setForm] = useState(EMPTY_PROJECT);
   const [errors, setErrors] = useState({});
+  const [clients, setClients] = useState([]);
+  const [clientsLoading, setClientsLoading] = useState(true);
+  const [clientsError, setClientsError] = useState('');
 
   const nextProjectId = useMemo(() => generateNextId(projects, 'PRJ'), [projects]);
+  const clientNames = useMemo(() => {
+    const names = clients.map((client) => client.client_name).filter(Boolean);
+    if (form.clientName && !names.some((name) => name.toLowerCase() === form.clientName.toLowerCase())) {
+      names.push(form.clientName);
+    }
+    return names.sort((a, b) => a.localeCompare(b));
+  }, [clients, form.clientName]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadClients() {
+      setClientsLoading(true);
+      setClientsError('');
+      try {
+        const allClients = [];
+        const seen = new Set();
+        let total = Infinity;
+        let page = 1;
+
+        while (allClients.length < total) {
+          const result = await listClients(
+            { page, pageSize: 1000, sortBy: 'client_name', sortOrder: 'asc' },
+            { signal: controller.signal }
+          );
+          if (!active) return;
+          total = result.total;
+
+          let added = 0;
+          result.items.forEach((client) => {
+            const key = String(client.id ?? client.client_name ?? '').trim().toLowerCase();
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            allClients.push(client);
+            added += 1;
+          });
+
+          if (allClients.length >= total) break;
+          if (!result.items.length || !added) {
+            throw new Error('The complete client list could not be loaded.');
+          }
+          page += 1;
+        }
+
+        if (active) setClients(allClients);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setClientsError(err?.message || 'Failed to load clients.');
+      } finally {
+        if (active) setClientsLoading(false);
+      }
+    }
+
+    loadClients();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
 
   const visibleProjects = useMemo(
     () => (isLead && currentUser ? getSupervisorProjects(currentUser.id) : projects),
@@ -123,15 +189,45 @@ export function Projects() {
     }));
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = useCallback((bidRequest = null) => {
     setEditingProj(null);
-    setForm(EMPTY_PROJECT);
+    setSourceBidRequest(bidRequest);
+    setForm(
+      bidRequest
+        ? {
+            ...EMPTY_PROJECT,
+            name: bidRequest.prospect_name || '',
+            description:
+              bidRequest.scope || `Project created from awarded bid ${bidRequest.quotation_number}.`,
+            clientName: bidRequest.prospect_name || '',
+            budget:
+              bidRequest.currency === 'USD' ? String(bidRequest.amount || '').replace(/,/g, '') : '',
+            manHours:
+              String(bidRequest.units || '').toLowerCase() === 'man hours'
+                ? String(bidRequest.total_units || '')
+                : '',
+          }
+        : EMPTY_PROJECT
+    );
     setErrors({});
     setModalOpen(true);
+  }, []);
+
+  useEffect(() => {
+    const bidRequest = location.state?.createProjectFromBid;
+    if (!bidRequest) return;
+    openCreateModal(bidRequest);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.key, location.pathname, location.state, navigate, openCreateModal]);
+
+  const closeProjectModal = () => {
+    setModalOpen(false);
+    setSourceBidRequest(null);
   };
 
   const openEditModal = (proj) => {
     setEditingProj(proj);
+    setSourceBidRequest(null);
     setForm({
       name: proj.name,
       description: proj.description,
@@ -141,6 +237,7 @@ export function Projects() {
       priority: proj.priority,
       status: proj.status,
       budget: proj.budget ? String(proj.budget) : '',
+      manHours: proj.manHours === undefined || proj.manHours === null ? '' : String(proj.manHours),
       isActive: proj.isActive !== false,
     });
     setErrors({});
@@ -167,10 +264,20 @@ export function Projects() {
       updateProject(editingProj.id, form, currentUser?.id);
       toast.success(`Project "${form.name}" updated.`);
     } else {
-      const created = addProject(form, currentUser?.id);
+      const created = addProject(
+        sourceBidRequest
+          ? {
+              ...form,
+              bidRequestId: sourceBidRequest.id,
+              bidQuotationNumber: sourceBidRequest.quotation_number,
+            }
+          : form,
+        currentUser?.id
+      );
       toast.success(`Created project ${created.id} — ${created.name}.`);
     }
     setModalOpen(false);
+    setSourceBidRequest(null);
   };
 
   const handleToggleConfirm = () => {
@@ -387,13 +494,17 @@ export function Projects() {
       {/* Add / Edit Project Modal */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={closeProjectModal}
         title={editingProj ? `Edit Project — ${editingProj.id}` : 'Create New Project'}
-        subtitle="Project ID is automatically generated upon creation."
+        subtitle={
+          sourceBidRequest
+            ? `Creating a project for awarded bid ${sourceBidRequest.quotation_number}.`
+            : 'Project ID is automatically generated upon creation.'
+        }
         size="lg"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+            <button type="button" className="btn btn-secondary" onClick={closeProjectModal}>
               Cancel
             </button>
             <button type="submit" form="project-form" className="btn btn-primary">
@@ -413,12 +524,23 @@ export function Projects() {
           <FormInput
             label="Client Name"
             name="clientName"
+            list="project-client-options"
             value={form.clientName}
             onChange={(e) => setForm({ ...form, clientName: e.target.value })}
-            placeholder="e.g. Apex FinTech Corp"
+            placeholder={clientsLoading ? 'Loading clients...' : 'Type to search clients...'}
             error={errors.clientName}
             required
           />
+          <datalist id="project-client-options">
+            {clientNames.map((clientName) => (
+              <option key={clientName} value={clientName} />
+            ))}
+          </datalist>
+          {clientsError && (
+            <span className="form-error" role="alert">
+              {clientsError}
+            </span>
+          )}
           <FormInput
             label="Project Name"
             name="projectName"
@@ -455,24 +577,18 @@ export function Projects() {
             error={errors.endDate}
             required
           />
-          <FormSelect
-            label="Project Priority"
-            name="priority"
-            value={form.priority}
-            onChange={(e) => setForm({ ...form, priority: e.target.value })}
-            options={PROJECT_PRIORITIES}
-            required
-          />
-          <FormSelect
-            label="Project Status"
-            name="status"
-            value={form.status}
-            onChange={(e) => setForm({ ...form, status: e.target.value })}
-            options={PROJECT_STATUSES}
-            required
+          <FormInput
+            label="Man Hours"
+            name="manHours"
+            type="number"
+            min="0"
+            step="0.01"
+            value={form.manHours}
+            onChange={(e) => setForm({ ...form, manHours: e.target.value })}
+            placeholder="e.g. 1200"
           />
           <FormInput
-            label="Project Budget (USD, Optional)"
+            label="Project Value"
             name="budget"
             type="number"
             min="0"
@@ -480,13 +596,6 @@ export function Projects() {
             value={form.budget}
             onChange={(e) => setForm({ ...form, budget: e.target.value })}
             placeholder="e.g. 150000"
-          />
-          <FormSelect
-            label="Visibility State"
-            name="isActive"
-            value={form.isActive ? 'Active' : 'Inactive'}
-            onChange={(e) => setForm({ ...form, isActive: e.target.value === 'Active' })}
-            options={['Active', 'Inactive']}
           />
         </form>
       </Modal>

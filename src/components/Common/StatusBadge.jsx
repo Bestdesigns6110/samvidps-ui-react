@@ -28,6 +28,9 @@ const STATUS_TONE_MAP = {
   high: 'orange',
   medium: 'primary',
   low: 'neutral',
+  // Bid Request award statuses
+  awarded: 'success',
+  'not awarded': 'danger',
   // Roles
   ceo: 'navy',
   admin: 'purple',

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   CheckSquare,
   DollarSign,
+  FileText,
   Users,
 } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
@@ -134,6 +135,12 @@ export function ProjectDetails() {
               <DollarSign size={15} />
               {formatCurrency(project.budget)}
             </span>
+            {project.bidQuotationNumber && (
+              <span className="detail-hero-meta-item">
+                <FileText size={15} />
+                Source bid {project.bidQuotationNumber}
+              </span>
+            )}
           </div>
         </div>
         <div style={{ minWidth: 200 }}>

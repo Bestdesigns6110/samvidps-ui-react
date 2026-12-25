@@ -23,6 +23,8 @@ import './Header.css';
 const ROUTE_LABELS = {
   dashboard: 'Dashboard',
   roles: 'Roles & Permissions',
+  'bid-requests': 'Bid Requests',
+  clients: 'Clients',
   employees: 'Employees',
   hierarchy: 'Organizational Hierarchy',
   projects: 'Projects',
