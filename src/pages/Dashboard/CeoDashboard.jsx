@@ -3,11 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   Briefcase,
+  Calendar,
   CalendarClock,
   CheckCircle2,
   CheckSquare,
   Clock,
+  MoreHorizontal,
   Network,
+  Plus,
   UserCheck,
   Users,
   UserX,
@@ -120,6 +123,48 @@ export function CeoDashboard() {
     }));
   }, [tasks]);
 
+  const boardColumns = useMemo(() => {
+    const active = tasks.filter((t) => t.isActive !== false);
+    return [
+      {
+        key: 'not-started',
+        title: 'Not Started',
+        items: active.filter((t) => t.status === 'Pending'),
+      },
+      {
+        key: 'in-progress',
+        title: 'In-Progress',
+        items: active.filter((t) => t.status === 'In Progress'),
+      },
+      {
+        key: 'completed',
+        title: 'Completed',
+        items: active.filter((t) => t.status === 'Submitted for Review'),
+      },
+      {
+        key: 'verified',
+        title: 'Verified',
+        items: active.filter(
+          (t) => t.status === 'Completed' && Array.isArray(t.reviewHistory) && t.reviewHistory.length > 0
+        ),
+      },
+      {
+        key: 'done',
+        title: 'Done',
+        items: active.filter(
+          (t) => t.status === 'Completed' && (!Array.isArray(t.reviewHistory) || t.reviewHistory.length === 0)
+        ),
+      },
+    ];
+  }, [tasks]);
+
+  const formatShortDate = (iso) => {
+    if (!iso) return 'No date';
+    const d = new Date(`${iso}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+  };
+
   return (
     <div className="flex-col gap-5 animate-fade">
       <div className="dash-welcome">
@@ -141,6 +186,78 @@ export function CeoDashboard() {
           </button>
         </div>
       </div>
+
+      {/* 5-Column Task Pipeline Board */}
+      <section className="ceo-board-wrap" aria-label="Task Pipeline Board">
+        <div className="ceo-board-grid">
+          {boardColumns.map((col) => (
+            <div key={col.key} className="ceo-board-col">
+              <div className="ceo-board-col-head">
+                <h3>{col.title}</h3>
+                <button
+                  type="button"
+                  className="ceo-board-more-btn"
+                  onClick={() => navigate('/tasks')}
+                  title={`View ${col.title} tasks`}
+                  aria-label={`View ${col.title} tasks`}
+                >
+                  <MoreHorizontal size={16} />
+                </button>
+              </div>
+
+              <div className="ceo-board-cards">
+                {col.items.length === 0 ? (
+                  <div className="ceo-board-empty">No tasks</div>
+                ) : (
+                  col.items.slice(0, 3).map((task) => {
+                    const assignee = employees.find((e) => e.id === task.assignedTo);
+                    return (
+                      <div
+                        key={task.id}
+                        className="ceo-board-card"
+                        onClick={() => navigate('/tasks')}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            navigate('/tasks');
+                          }
+                        }}
+                      >
+                        <div className="ceo-board-card-title">{task.title}</div>
+                        <div className="ceo-board-date-pill">
+                          <Calendar size={12} />
+                          <span>{formatShortDate(task.dueDate)}</span>
+                        </div>
+                        <div className="ceo-board-card-foot">
+                          <span className="ceo-board-task-id">{task.id}</span>
+                          {assignee && (
+                            <Avatar
+                              name={assignee.fullName}
+                              src={assignee.profileImage}
+                              size="xs"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="ceo-board-add-btn"
+                onClick={() => navigate('/tasks')}
+              >
+                <Plus size={14} />
+                <span>Add Task</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* 8 Requested CEO KPI Cards */}
       <div className="dash-kpi-grid-supervisor">

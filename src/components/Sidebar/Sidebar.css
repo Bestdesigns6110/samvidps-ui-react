@@ -52,13 +52,13 @@
   justify-content: center;
   background: #FFFFFF;
   border-radius: 10px;
-  padding: 5px 8px;
+  padding: 2px;
   flex-shrink: 0;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
 }
 
 .brand-logo-md {
-  height: 56px;
+  height: 45px;
 }
 
 .brand-logo-sm {
