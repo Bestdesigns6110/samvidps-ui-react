@@ -299,6 +299,16 @@
   color: #004071;
 }
 
+.login-inline-logo {
+  height: 32px;
+  width: auto;
+  display: inline-block;
+  vertical-align: middle;
+  object-fit: contain;
+  position: relative;
+  top: -4px;
+}
+
 .login-card-heading p {
   margin: 8px 0 0;
   font-size: 14.5px;

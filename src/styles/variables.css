@@ -121,7 +121,8 @@
   --z-header: 30;
   --z-sidebar: 40;
   --z-dropdown: 50;
-  --z-backdrop: 60;
+  --z-backdrop: 55;
+  --z-sidebar-mobile: 65;
   --z-modal: 70;
   --z-confirm: 80;
   --z-toast: 90;

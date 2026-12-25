@@ -19,6 +19,7 @@ import { DEMO_ACCOUNTS } from '../../utils/constants';
 import { Modal } from '../../components/Modals/Modal';
 import { FormInput } from '../../components/Forms/FormControls';
 import samvidLogo from '../../assets/samvid-logo.png';
+import tax from '../../assets/trax.png';
 import './Login.css';
 
 const DEMO_ICONS = {
@@ -141,7 +142,10 @@ export function Login() {
 
             <div className="login-card-heading">
               <h2>
-                Sign in to <span>Samvid</span>
+                Sign in to{' '}
+                <span>
+                  <img src={tax} alt="SamvidTrax" className="login-inline-logo" />
+                </span>
               </h2>
               <p>Enter your corporate Employee ID and password to access your portal.</p>
             </div>
