@@ -1,41 +1,31 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
-  ArrowRight,
-  BarChart3,
-  Crown,
   Eye,
   EyeOff,
   Lock,
   LogIn,
   ShieldCheck,
   User,
-  Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { DEMO_ACCOUNTS } from '../../utils/constants';
+import { forgotPasswordApi } from '../../services/authApi';
 import { Modal } from '../../components/Modals/Modal';
 import { FormInput } from '../../components/Forms/FormControls';
 import samvidLogo from '../../assets/samvid-logo.png';
 import tax from '../../assets/trax.png';
 import './Login.css';
 
-const DEMO_ICONS = {
-  ceo: Crown,
-  admin: ShieldCheck,
-  lead: Users,
-  employee: User,
-};
-
 export function Login() {
   const { isAuthenticated, login } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
-  const [employeeId, setEmployeeId] = useState('EMP001');
-  const [password, setPassword] = useState('password123');
+  const [employeeId, setEmployeeId] = useState('');
+  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -44,15 +34,19 @@ export function Login() {
   const [forgotOpen, setForgotOpen] = useState(false);
   const [resetId, setResetId] = useState('');
   const [resetError, setResetError] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+
+  const redirectTo = location.state?.from?.pathname || '/dashboard';
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={redirectTo} replace />;
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!employeeId.trim()) {
+    const trimmedId = employeeId.trim();
+    if (!trimmedId) {
       setError('Please enter your Employee ID.');
       return;
     }
@@ -60,38 +54,47 @@ export function Login() {
       setError('Please enter your password.');
       return;
     }
+
     setSubmitting(true);
-    const result = login(employeeId, password, rememberMe);
-    setSubmitting(false);
+    try {
+      const result = await login(trimmedId, password, rememberMe);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
 
-    if (!result.ok) {
-      setError(result.error);
-      return;
+      toast.success(
+        `Signed in as ${result.user.fullName} (${result.roleType}).`,
+        'Welcome back'
+      );
+      navigate(redirectTo, { replace: true });
+    } finally {
+      setSubmitting(false);
     }
-
-    toast.success(`Signed in as ${result.user.fullName} (${result.roleType}).`, 'Welcome back');
-    navigate('/dashboard', { replace: true });
   };
 
-  const applyDemo = (acc) => {
-    setEmployeeId(acc.employeeId);
-    setPassword(acc.password);
-    setError('');
-  };
-
-  const handleForgotSubmit = (e) => {
+  const handleForgotSubmit = async (e) => {
     e.preventDefault();
-    if (!resetId.trim()) {
+    const identifier = resetId.trim();
+    if (!identifier) {
       setResetError('Enter your Employee ID or corporate email.');
       return;
     }
     setResetError('');
-    setForgotOpen(false);
-    setResetId('');
-    toast.info(
-      'Demo mode: Reset instructions would be emailed. Use password123 for demo accounts.',
-      'Password Reset Sent'
-    );
+    setResetSubmitting(true);
+    try {
+      const res = await forgotPasswordApi({ identifier });
+      setForgotOpen(false);
+      setResetId('');
+      toast.success(
+        res?.message || 'If an account matches, password reset instructions have been sent.',
+        'Password Reset Requested'
+      );
+    } catch (err) {
+      setResetError(err?.message || 'Failed to send password reset request.');
+    } finally {
+      setResetSubmitting(false);
+    }
   };
 
   return (
@@ -147,7 +150,7 @@ export function Login() {
                   <img src={tax} alt="SamvidTrax" className="login-inline-logo" />
                 </span>
               </h2>
-              <p>Enter your corporate Employee ID and password to access your portal.</p>
+              <p>Enter your corporate Employee ID or email and password to access your portal.</p>
             </div>
           </div>
 
@@ -171,8 +174,8 @@ export function Login() {
                   type="text"
                   className="login-input"
                   value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
-                  placeholder="EMP001"
+                  onChange={(e) => setEmployeeId(e.target.value)}
+                  placeholder="e.g. EMP001 or name@samvidtrax.com"
                   autoComplete="username"
                   required
                 />
@@ -225,62 +228,9 @@ export function Login() {
 
             <button type="submit" className="login-submit-btn" disabled={submitting}>
               <span>{submitting ? 'Signing in...' : 'Sign In to Workspace'}</span>
-              {/* <ArrowRight size={18} /> */}
               <LogIn size={18} />
             </button>
           </form>
-
-          {/* Quick Demo Sign-In Section */}
-          <div className="login-demo-section">
-            <div className="login-demo-heading">
-              <span className="login-demo-line" aria-hidden="true" />
-              <span>Quick Demo Sign-In</span>
-              <span className="login-demo-line" aria-hidden="true" />
-            </div>
-
-            <div className="login-demo-grid">
-              {DEMO_ACCOUNTS.map((acc) => {
-                const IconComp = DEMO_ICONS[acc.roleType] || User;
-                const isActive = employeeId === acc.employeeId;
-                return (
-                  <button
-                    key={acc.employeeId}
-                    type="button"
-                    className={`login-demo-card ${isActive ? 'active' : ''}`}
-                    onClick={() => applyDemo(acc)}
-                  >
-                    <span className="login-demo-icon">
-                      <IconComp size={20} strokeWidth={2} />
-                    </span>
-                    <span className="login-demo-text">
-                      <span className="login-demo-role">
-                        {acc.label} <span className="login-demo-desig">({acc.displayDesignation})</span>
-                      </span>
-                      <span className="login-demo-id">{acc.employeeId}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Bottom Trust Indicators */}
-          {/* <footer className="login-trust-bar">
-            <span className="login-trust-item">
-              <ShieldCheck size={15} />
-              Granular Role Security
-            </span>
-            <span className="login-trust-sep" aria-hidden="true" />
-            <span className="login-trust-item">
-              <BarChart3 size={15} />
-              Real-time KPI Analytics
-            </span>
-            <span className="login-trust-sep" aria-hidden="true" />
-            <span className="login-trust-item">
-              <Lock size={15} />
-              Protected Route Access
-            </span>
-          </footer> */}
         </main>
       </div>
 
@@ -288,19 +238,34 @@ export function Login() {
       <Modal
         isOpen={forgotOpen}
         onClose={() => {
-          setForgotOpen(false);
-          setResetError('');
+          if (!resetSubmitting) {
+            setForgotOpen(false);
+            setResetError('');
+          }
         }}
         title="Reset your password"
-        subtitle="Enter your Employee ID to receive a simulated recovery link."
+        subtitle="Enter your Employee ID to request a password reset."
         size="sm"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setForgotOpen(false)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setForgotOpen(false);
+                setResetError('');
+              }}
+              disabled={resetSubmitting}
+            >
               Cancel
             </button>
-            <button type="submit" form="forgot-form" className="btn btn-primary">
-              Send Reset Link
+            <button
+              type="submit"
+              form="forgot-form"
+              className="btn btn-primary"
+              disabled={resetSubmitting}
+            >
+              {resetSubmitting ? 'Sending...' : 'Send Reset Link'}
             </button>
           </>
         }
@@ -316,8 +281,8 @@ export function Login() {
             required
           />
           <p className="form-hint" style={{ marginTop: 10 }}>
-            All demo accounts share the default password <strong>password123</strong> until changed
-            inside Settings → Security.
+            If an active account matches your details, reset instructions will be sent to your
+            registered work email.
           </p>
         </form>
       </Modal>

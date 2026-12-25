@@ -63,6 +63,7 @@ export function Settings() {
     confirmPassword: '',
   });
   const [pwError, setPwError] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
 
   useEffect(() => {
     if (currentUser) {
@@ -107,7 +108,7 @@ export function Settings() {
     toast.success('Your profile settings have been saved.');
   };
 
-  const handlePasswordSave = (e) => {
+  const handlePasswordSave = async (e) => {
     e.preventDefault();
     setPwError('');
     if (!pwForm.currentPassword) {
@@ -122,13 +123,18 @@ export function Settings() {
       setPwError('New password and confirmation do not match.');
       return;
     }
-    const res = changePassword(pwForm.currentPassword, pwForm.newPassword);
-    if (!res.ok) {
-      setPwError(res.error);
-      return;
+    setPwSaving(true);
+    try {
+      const res = await changePassword(pwForm.currentPassword, pwForm.newPassword);
+      if (!res.ok) {
+        setPwError(res.error);
+        return;
+      }
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      toast.success('Password updated successfully for this account.');
+    } finally {
+      setPwSaving(false);
     }
-    setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-    toast.success('Password updated successfully for this account.');
   };
 
   const handleBackup = () => {
@@ -316,7 +322,7 @@ export function Settings() {
                   type="password"
                   value={pwForm.currentPassword}
                   onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
-                  placeholder="Default demo password is password123"
+                  placeholder="Enter your current password"
                   required
                 />
                 <FormInput
@@ -338,9 +344,9 @@ export function Settings() {
                   required
                 />
                 <div>
-                  <button type="submit" className="btn btn-primary">
+                  <button type="submit" className="btn btn-primary" disabled={pwSaving}>
                     <Lock size={16} />
-                    Update Password
+                    {pwSaving ? 'Updating...' : 'Update Password'}
                   </button>
                 </div>
               </form>

@@ -93,6 +93,27 @@ function extractErrorMessage(data, fallback) {
   return fallback;
 }
 
+const UNAUTHORIZED_SKIP_PATHS = [
+  '/api/auth/login',
+  '/api/auth/change-password',
+  '/api/auth/forgot-password',
+  '/api/auth/logout',
+];
+
+function shouldNotifyUnauthorized(path, hadToken) {
+  if (!hadToken) return false;
+  const normalized = String(path || '').split('?')[0];
+  return !UNAUTHORIZED_SKIP_PATHS.some((skip) => normalized.endsWith(skip));
+}
+
+function notifyUnauthorized() {
+  try {
+    window.dispatchEvent(new CustomEvent('samvidtrax:unauthorized'));
+  } catch {
+    // ignore outside browser environments
+  }
+}
+
 export async function apiRequest(path, { method = 'GET', params, body, headers = {}, signal } = {}) {
   const url = buildUrl(path, params);
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -138,6 +159,9 @@ export async function apiRequest(path, { method = 'GET', params, body, headers =
   }
 
   if (!response.ok) {
+    if (response.status === 401 && shouldNotifyUnauthorized(path, Boolean(token))) {
+      notifyUnauthorized();
+    }
     const fallback = `Request failed (${response.status}${response.statusText ? ` ${response.statusText}` : ''}).`;
     throw new ApiError(extractErrorMessage(data, fallback), {
       status: response.status,
@@ -185,6 +209,9 @@ export async function apiDownload(pathOrUrl, { signal } = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && shouldNotifyUnauthorized(pathOrUrl, Boolean(token))) {
+      notifyUnauthorized();
+    }
     const contentType = response.headers.get('content-type') || '';
     let data = null;
     if (contentType.includes('application/json')) {

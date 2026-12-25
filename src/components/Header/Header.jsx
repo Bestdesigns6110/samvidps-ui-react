@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { DEMO_ACCOUNTS } from '../../utils/constants';
 import { formatRelativeTime } from '../../utils/formatters';
 import { Avatar } from '../Common/Avatar';
 import { Modal } from '../Modals/Modal';
@@ -542,32 +541,6 @@ export function Header({ onOpenMobile }) {
               Press <strong>Ctrl + K</strong> (or <strong>Cmd + K</strong>) anywhere inside the
               app to jump directly to permitted employees, projects, or tasks.
             </p>
-          </div>
-          <div className="help-card" style={{ gridColumn: '1 / -1' }}>
-            <h4>Demo Role Credentials</h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-              {DEMO_ACCOUNTS.map((acc) => (
-                <div
-                  key={acc.employeeId}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: 12,
-                    padding: '6px 10px',
-                    background: '#FFFFFF',
-                    borderRadius: 6,
-                    border: '1px solid #E2E8F0',
-                  }}
-                >
-                  <span>
-                    <strong>{acc.label}:</strong> {acc.name}
-                  </span>
-                  <span className="mono-id">
-                    {acc.employeeId} / {acc.password}
-                  </span>
-                </div>
-              ))}
-            </div>
           </div>
           <div className="help-card" style={{ gridColumn: '1 / -1' }}>
             <h4>Internal IT Operations Desk</h4>
