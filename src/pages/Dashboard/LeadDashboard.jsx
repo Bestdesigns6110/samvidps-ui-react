@@ -186,7 +186,7 @@ export function LeadDashboard() {
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard title="Task Status Overview" subtitle="Color-coded lifecycle split">
+        <ChartCard title="Task Status " subtitle="Color-coded lifecycle split">
           <ResponsiveContainer width="100%" height={180}>
             <PieChart>
               <Pie data={statusDonut} dataKey="value" cx="50%" cy="50%" innerRadius={48} outerRadius={74} paddingAngle={3}>

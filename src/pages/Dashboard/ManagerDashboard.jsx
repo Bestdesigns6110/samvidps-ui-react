@@ -327,7 +327,7 @@ export function ManagerDashboard() {
       {/* Charts Row 2 */}
       <div className="grid-2">
         <ChartCard
-          title="Task Completion Overview"
+          title="Task Completion"
           subtitle="6-month trend of completed vs. open execution items"
         >
           <ResponsiveContainer width="100%" height={255}>

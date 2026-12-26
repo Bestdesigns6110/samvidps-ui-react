@@ -169,7 +169,7 @@ export function CeoDashboard() {
     <div className="flex-col gap-5 animate-fade">
       <div className="dash-welcome">
         <div className="dash-welcome-copy">
-          <h1>CEO Overview — {currentUser?.fullName?.split(' ')[0]}</h1>
+          <h1>CEO — {currentUser?.fullName?.split(' ')[0]}</h1>
           <p>
             Company-wide executive snapshot across workforce status, active projects, task
             execution, and leave approvals.

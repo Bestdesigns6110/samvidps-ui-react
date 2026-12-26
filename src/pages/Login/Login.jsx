@@ -99,29 +99,13 @@ export function Login() {
 
   return (
     <div className="login-stage">
-      {/* Decorative Abstract Background Shapes */}
-      <div className="login-bg-wave login-bg-wave-1" aria-hidden="true" />
-      <div className="login-bg-wave login-bg-wave-2" aria-hidden="true" />
-      <div className="login-ring-group login-ring-tl" aria-hidden="true">
-        <span className="login-ring-solid" />
-        <span className="login-ring-mid" />
-        <span className="login-ring-outer" />
-      </div>
-      <div className="login-ring-group login-ring-br" aria-hidden="true">
-        <span className="login-ring-solid" />
-        <span className="login-ring-mid" />
-        <span className="login-ring-outer" />
-      </div>
-      <div className="login-dot-grid login-dots-tr" aria-hidden="true" />
-      <div className="login-dot-grid login-dots-bl" aria-hidden="true" />
-
       <div className="login-center-wrap">
         {/* Top Centered Brand Identity */}
         <header className="login-brand-header">
           <img src={samvidLogo} alt="Samvid" className="login-brand-logo-img" />
           <div className="login-brand-tagline">
             <span className="login-tagline-line" aria-hidden="true" />
-            <span>Enterprise Operations Suite</span>
+            <span>Application to Track, Report, Account, eXecute.</span>
             <span className="login-tagline-line" aria-hidden="true" />
           </div>
         </header>
@@ -175,7 +159,7 @@ export function Login() {
                   className="login-input"
                   value={employeeId}
                   onChange={(e) => setEmployeeId(e.target.value)}
-                  placeholder="e.g. EMP001 or name@samvidtrax.com"
+                  placeholder="e.g. SE22001"
                   autoComplete="username"
                   required
                 />
