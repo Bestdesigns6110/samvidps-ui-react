@@ -29,7 +29,7 @@ import './Activities.css';
 
 const EMPTY_FORM = {
   name: '',
-  remarks: '',
+  description: '',
 };
 
 export function Activities() {
@@ -112,16 +112,21 @@ export function Activities() {
   }, []);
 
   const stats = useMemo(() => {
-    const withRemarks = rows.filter((r) => String(r.remarks || '').trim().length > 0).length;
+    const withDescription = rows.filter((r) => String(r.description || '').trim().length > 0).length;
     if (apiStats) {
       return {
         total: apiStats.total ?? totalCount,
-        withRemarks: apiStats.withRemarks ?? apiStats.with_remarks ?? withRemarks,
+        withDescription:
+          apiStats.withDescription ??
+          apiStats.with_description ??
+          apiStats.withRemarks ??
+          apiStats.with_remarks ??
+          withDescription,
       };
     }
     return {
       total: totalCount,
-      withRemarks,
+      withDescription,
     };
   }, [apiStats, rows, totalCount]);
 
@@ -164,7 +169,7 @@ export function Activities() {
     setEditingAct(act);
     setForm({
       name: act.name || '',
-      remarks: act.remarks || '',
+      description: act.description || '',
     });
     setErrors({});
     setFormError('');
@@ -187,7 +192,7 @@ export function Activities() {
 
     const payload = {
       name: form.name.trim(),
-      remarks: form.remarks.trim() || null,
+      description: form.description.trim() || null,
     };
 
     setSubmitting(true);
@@ -198,7 +203,7 @@ export function Activities() {
           actorId: currentUser?.id,
           category: 'project',
           title: `Updated activity ${updated.name || payload.name}`,
-          description: updated.remarks || payload.remarks || 'Activity updated.',
+          description: updated.description || payload.description || 'Activity updated.',
         });
         toast.success(`Activity "${updated.name || payload.name}" updated.`);
       } else {
@@ -207,7 +212,7 @@ export function Activities() {
           actorId: currentUser?.id,
           category: 'project',
           title: `Added activity ${created.name || payload.name}`,
-          description: created.remarks || payload.remarks || 'New activity created.',
+          description: created.description || payload.description || 'New activity created.',
         });
         toast.success(`Activity "${created.name || payload.name}" added.`);
       }
@@ -247,12 +252,12 @@ export function Activities() {
       render: (row) => <span className="font-semibold">{row.name}</span>,
     },
     {
-      key: 'remarks',
-      label: 'Remarks',
+      key: 'description',
+      label: 'Description',
       render: (row) =>
-        row.remarks ? (
-          <div className="act-remarks-preview" title={row.remarks}>
-            {row.remarks}
+        row.description ? (
+          <div className="act-remarks-preview" title={row.description}>
+            {row.description}
           </div>
         ) : (
           <span className="text-muted">—</span>
@@ -291,7 +296,7 @@ export function Activities() {
         <div className="page-header-left">
           <h1 className="page-title">Activities</h1>
           <p className="page-subtitle">
-            Add and manage activities with notes and remarks.
+            Add and manage activities with descriptions and notes.
           </p>
         </div>
         <div className="page-header-actions">
@@ -321,8 +326,8 @@ export function Activities() {
           hint="All registered activities"
         />
         <StatCard
-          label="With Remarks"
-          value={stats.withRemarks}
+          label="With Description"
+          value={stats.withDescription}
           icon={MessageSquareText}
           tone="green"
           hint="Includes notes"
@@ -339,7 +344,7 @@ export function Activities() {
                 setSearch(val);
                 setPage(1);
               }}
-              placeholder="Search activity name, remarks..."
+              placeholder="Search activity name, description..."
             />
           </div>
           <span className="text-muted" style={{ fontSize: 12 }}>
@@ -359,7 +364,7 @@ export function Activities() {
 
         {loading ? (
           <div style={{ padding: 20 }}>
-            <LoadingSkeleton rows={5} />
+            <LoadingSkeleton variant="table" count={5} />
           </div>
         ) : (
           <>
@@ -390,7 +395,7 @@ export function Activities() {
         subtitle={
           editingAct
             ? 'Update the activity details and save changes.'
-            : 'Enter the activity name and optional remarks.'
+            : 'Enter the activity name and optional description.'
         }
         size="md"
         footer={
@@ -436,11 +441,11 @@ export function Activities() {
             fullWidth
           />
           <FormTextarea
-            label="Remarks"
-            name="remarks"
-            value={form.remarks}
-            onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-            placeholder="Add any notes or remarks..."
+            label="Description"
+            name="description"
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            placeholder="Add any description or notes..."
             rows={3}
             fullWidth
           />

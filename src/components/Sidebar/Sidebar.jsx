@@ -108,17 +108,18 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
           icon: Users,
           roles: ['ceo', 'admin'],
         },
-        {
-          to: '/bid-requests',
-          label: 'Bid Requests',
-          icon: FileSpreadsheet,
-          roles: ['ceo'],
-        },
+
         {
           to: '/clients',
           label: 'Clients',
           icon: Building2,
           roles: ['ceo'],
+        },
+        {
+          to: '/activities',
+          label: 'Activities',
+          icon: Activity,
+          roles: ['ceo', 'admin', 'lead'],
         },
         // {
         //   to: '/hierarchy',
@@ -126,6 +127,13 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
         //   icon: Network,
         //   roles: ['ceo', 'admin', 'lead'],
         // },
+
+        {
+          to: '/bid-requests',
+          label: 'Bid Requests',
+          icon: FileSpreadsheet,
+          roles: ['ceo'],
+        },
         {
           to: '/projects',
           label: 'Projects',
@@ -138,12 +146,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
           icon: Package,
           roles: ['ceo', 'admin', 'lead'],
         },
-        {
-          to: '/activities',
-          label: 'Activities',
-          icon: Activity,
-          roles: ['ceo', 'admin', 'lead'],
-        },
+
         {
           to: '/assignments',
           label: 'Project Assignments',

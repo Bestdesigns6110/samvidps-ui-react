@@ -376,15 +376,7 @@ export function EmployeeDetails() {
                 <span className="meta-label">Experience</span>
                 <span className="meta-value">{employee.experience || '—'}</span>
               </div>
-              <div className="meta-item">
-                <span className="meta-label">Reporting Lead / Manager</span>
-                <span className="meta-value">
-                  {employee.reportingManagerId
-                    ? employees.find((e) => e.id === employee.reportingManagerId)?.fullName ||
-                    employee.reportingManagerId
-                    : 'Top Level (CEO)'}
-                </span>
-              </div>
+
               <div className="meta-item">
                 <span className="meta-label">CV / Resume</span>
                 {resumeDownloadUrl ? (

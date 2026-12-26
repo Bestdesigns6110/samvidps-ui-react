@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -18,6 +18,10 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import { listActivities } from '../../services/activityApi';
+import { listEmployees } from '../../services/employeeApi';
+import { listPackages } from '../../services/packageApi';
+import { listProjects } from '../../services/projectApi';
 import {
   PROJECT_PRIORITIES,
   TASK_STATUS_COLORS,
@@ -84,18 +88,109 @@ export function Tasks() {
   const [reviewComment, setReviewComment] = useState('');
   const [errors, setErrors] = useState({});
 
-  const visibleProjects = useMemo(
-    () => (isLead && currentUser ? getSupervisorProjects(currentUser.id) : projects),
-    [isLead, currentUser, getSupervisorProjects, projects]
-  );
+  // API-backed data for cascading Project -> Package -> Activity -> Employee selection
+  const [apiProjects, setApiProjects] = useState(null);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectsError, setProjectsError] = useState('');
+
+  const [apiEmployees, setApiEmployees] = useState([]);
+  const [apiActivities, setApiActivities] = useState([]);
+
+  const [projectPackages, setProjectPackages] = useState([]);
+  const [packagesLoading, setPackagesLoading] = useState(false);
+  const [packagesError, setPackagesError] = useState('');
+
+  // Load projects (scoped to Lead's assigned projects), employees, and activities from API
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadTaskLookups() {
+      setProjectsLoading(true);
+      setProjectsError('');
+      try {
+        const [projRes, empRes, actRes] = await Promise.all([
+          listProjects(
+            {
+              supervisorId: isLead ? currentUser?.id : undefined,
+              page: 1,
+              pageSize: 1000,
+              sortBy: 'name',
+              sortOrder: 'asc',
+            },
+            { signal: controller.signal }
+          ),
+          listEmployees(
+            { status: 'Active', page: 1, pageSize: 1000, sortBy: 'fullName', sortOrder: 'asc' },
+            { signal: controller.signal }
+          ).catch(() => ({ items: [] })),
+          listActivities(
+            { page: 1, pageSize: 1000, sortBy: 'name', sortOrder: 'asc' },
+            { signal: controller.signal }
+          ).catch(() => ({ items: [] })),
+        ]);
+        if (!active) return;
+        setApiProjects(projRes.items || []);
+        setApiEmployees(empRes.items || []);
+        setApiActivities(actRes.items || []);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setProjectsError(err?.message || 'Failed to load assigned projects.');
+      } finally {
+        if (active) setProjectsLoading(false);
+      }
+    }
+
+    loadTaskLookups();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isLead, currentUser?.id]);
+
+  const allProjects = useMemo(() => {
+    if (apiProjects !== null) return apiProjects;
+    return isLead && currentUser ? getSupervisorProjects(currentUser.id) : projects;
+  }, [apiProjects, isLead, currentUser, getSupervisorProjects, projects]);
+
+  const allEmployees = useMemo(() => {
+    const byId = new Map();
+    employees.forEach((e) => {
+      if (e?.id) byId.set(String(e.id), e);
+    });
+    apiEmployees.forEach((e) => {
+      if (e?.id) byId.set(String(e.id), { ...(byId.get(String(e.id)) || {}), ...e });
+    });
+    return Array.from(byId.values());
+  }, [employees, apiEmployees]);
+
+  const employeeMap = useMemo(() => {
+    const map = {};
+    allEmployees.forEach((e) => {
+      map[String(e.id)] = e;
+    });
+    return map;
+  }, [allEmployees]);
+
+  const activityMap = useMemo(() => {
+    const map = {};
+    apiActivities.forEach((a) => {
+      if (a?.id !== undefined && a?.id !== '') {
+        map[String(a.id)] = a;
+      }
+    });
+    return map;
+  }, [apiActivities]);
+
+  const visibleProjects = allProjects;
 
   const visibleProjectIds = useMemo(
-    () => new Set(visibleProjects.map((p) => p.id)),
+    () => new Set(visibleProjects.map((p) => String(p.id))),
     [visibleProjects]
   );
 
   const scopedTasks = useMemo(
-    () => tasks.filter((t) => visibleProjectIds.has(t.projectId)),
+    () => tasks.filter((t) => visibleProjectIds.has(String(t.projectId))),
     [tasks, visibleProjectIds]
   );
 
@@ -110,6 +205,8 @@ export function Tasks() {
     title: '',
     description: '',
     projectId: '',
+    packageId: '',
+    activityId: '',
     assignedTo: '',
     startDate: todayIso(),
     dueDate: '2027-01-15',
@@ -120,21 +217,119 @@ export function Tasks() {
     progress: 0,
   });
 
+  // Load packages belonging to the selected project whenever modalOpen or form.projectId changes
+  useEffect(() => {
+    if (!modalOpen || !form.projectId) {
+      setProjectPackages([]);
+      setPackagesError('');
+      setPackagesLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadPackagesForProject() {
+      setPackagesLoading(true);
+      setPackagesError('');
+      try {
+        const result = await listPackages(
+          {
+            projectId: form.projectId,
+            page: 1,
+            pageSize: 1000,
+            sortBy: 'name',
+            sortOrder: 'asc',
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        const items = (result.items || []).filter(
+          (pkg) => !pkg.projectId || String(pkg.projectId) === String(form.projectId)
+        );
+        setProjectPackages(items);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setProjectPackages([]);
+        setPackagesError(err?.message || 'Failed to load packages for this project.');
+      } finally {
+        if (active) setPackagesLoading(false);
+      }
+    }
+
+    loadPackagesForProject();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [modalOpen, form.projectId]);
+
+  const selectedPackage = useMemo(
+    () => projectPackages.find((pkg) => String(pkg.id) === String(form.packageId)) || null,
+    [projectPackages, form.packageId]
+  );
+
+  // Derive selectable activities from the selected package
+  const packageActivityOptions = useMemo(() => {
+    if (!selectedPackage) return [];
+    const inlineMap = {};
+    if (Array.isArray(selectedPackage.activities)) {
+      selectedPackage.activities.forEach((a) => {
+        if (a && typeof a === 'object') {
+          const id = a.id ?? a.activity_id ?? a.activityId;
+          const name = a.name ?? a.activity_name ?? a.activityName;
+          if (id !== undefined && name) inlineMap[String(id)] = name;
+        }
+      });
+    }
+    const ids = Array.isArray(selectedPackage.activityIds)
+      ? selectedPackage.activityIds.map(String)
+      : Object.keys(inlineMap);
+
+    return ids.map((id) => ({
+      value: id,
+      label: inlineMap[id] || activityMap[id]?.name || id,
+    }));
+  }, [selectedPackage, activityMap]);
+
+  // Helper to resolve employees assigned to a specific project
+  const getAssignedEmployeesForProject = (projectId) => {
+    if (!projectId) return [];
+    const proj = visibleProjects.find((p) => String(p.id) === String(projectId));
+    if (proj) {
+      if (Array.isArray(proj.teamMembers) && proj.teamMembers.length > 0) {
+        return proj.teamMembers
+          .filter((m) => m && m.id && String(m.roleType || '').toLowerCase() !== 'lead')
+          .map((m) => ({
+            ...employeeMap[String(m.id)],
+            ...m,
+            id: String(m.id),
+            fullName: m.fullName || m.name || employeeMap[String(m.id)]?.fullName || String(m.id),
+          }));
+      }
+      if (Array.isArray(proj.assignedTo) && proj.assignedTo.length > 0) {
+        const members = proj.assignedTo
+          .map((id) => employeeMap[String(id)])
+          .filter((e) => e && String(e.roleType || '').toLowerCase() !== 'lead');
+        if (members.length > 0) return members;
+      }
+    }
+    return getProjectEmployees(projectId);
+  };
+
   const teamEmployees = useMemo(() => {
-    if (isExec) return employees.filter((e) => e.roleType === 'employee');
+    if (isExec) return allEmployees.filter((e) => e.roleType === 'employee');
     const map = new Map();
     visibleProjects.forEach((p) => {
-      getProjectEmployees(p.id).forEach((e) => map.set(e.id, e));
+      getAssignedEmployeesForProject(p.id).forEach((e) => map.set(String(e.id), e));
     });
     return [...map.values()];
-  }, [isExec, employees, visibleProjects, getProjectEmployees]);
+  }, [isExec, allEmployees, visibleProjects, employeeMap, getProjectEmployees]);
 
   const formAssignableEmployees = useMemo(() => {
     if (!form.projectId) return [];
-    const assigned = getProjectEmployees(form.projectId);
-    if (assigned.length > 0) return assigned;
-    return employees.filter((e) => e.roleType === 'employee' && e.status === 'Active');
-  }, [form.projectId, getProjectEmployees, employees]);
+    return getAssignedEmployeesForProject(form.projectId);
+  }, [form.projectId, visibleProjects, employeeMap, getProjectEmployees]);
 
   const stats = useMemo(() => {
     const active = scopedTasks.filter((t) => t.isActive !== false);
@@ -202,13 +397,15 @@ export function Tasks() {
 
   const openCreateModal = (defaultStatus = 'Pending') => {
     const firstProj = visibleProjects[0];
-    const firstEmp = firstProj ? getProjectEmployees(firstProj.id)[0] : null;
+    const firstEmp = firstProj ? getAssignedEmployeesForProject(firstProj.id)[0] : null;
     setEditingTask(null);
     setForm({
       title: '',
       description: '',
-      projectId: firstProj?.id || '',
-      assignedTo: firstEmp?.id || teamEmployees[0]?.id || '',
+      projectId: firstProj ? String(firstProj.id) : '',
+      packageId: '',
+      activityId: '',
+      assignedTo: firstEmp ? String(firstEmp.id) : '',
       startDate: todayIso(),
       dueDate: '2027-01-15',
       priority: 'High',
@@ -226,8 +423,10 @@ export function Tasks() {
     setForm({
       title: task.title,
       description: task.description,
-      projectId: task.projectId,
-      assignedTo: task.assignedTo,
+      projectId: String(task.projectId || ''),
+      packageId: task.packageId ? String(task.packageId) : '',
+      activityId: task.activityId ? String(task.activityId) : '',
+      assignedTo: String(task.assignedTo || ''),
       startDate: task.startDate,
       dueDate: task.dueDate,
       priority: task.priority,
@@ -246,6 +445,12 @@ export function Tasks() {
     if (!form.title.trim()) nextErrors.title = 'Task title is required.';
     if (!form.description.trim()) nextErrors.description = 'Description is required.';
     if (!form.projectId) nextErrors.projectId = 'Select a project.';
+    if (projectPackages.length > 0 && !form.packageId) {
+      nextErrors.packageId = 'Select a package.';
+    }
+    if (packageActivityOptions.length > 0 && !form.activityId) {
+      nextErrors.activityId = 'Select an activity.';
+    }
     if (!form.assignedTo) nextErrors.assignedTo = 'Assign an employee.';
     if (!form.startDate) nextErrors.startDate = 'Start date is required.';
     if (!form.dueDate) nextErrors.dueDate = 'Due date is required.';
@@ -257,11 +462,20 @@ export function Tasks() {
       return;
     }
 
+    const selectedActivityLabel =
+      packageActivityOptions.find((a) => a.value === String(form.activityId))?.label || '';
+
+    const payload = {
+      ...form,
+      packageName: selectedPackage?.name || '',
+      activityName: selectedActivityLabel,
+    };
+
     if (editingTask) {
-      updateTask(editingTask.id, form, currentUser?.id);
+      updateTask(editingTask.id, payload, currentUser?.id);
       toast.success(`Updated task ${editingTask.id}.`);
     } else {
-      const created = addTask(form, currentUser?.id);
+      const created = addTask(payload, currentUser?.id);
       toast.success(`Created task ${created.id} — ${created.title}.`);
     }
     setModalOpen(false);
@@ -336,13 +550,20 @@ export function Tasks() {
       label: 'Project',
       sortable: true,
       render: (row) => {
-        const proj = projects.find((p) => p.id === row.projectId);
+        const proj =
+          visibleProjects.find((p) => String(p.id) === String(row.projectId)) ||
+          projects.find((p) => String(p.id) === String(row.projectId));
         return (
           <div>
             <span className="mono-id">{row.projectId}</span>
-            <div className="person-cell-sub truncate" style={{ maxWidth: 140 }}>
+            <div className="person-cell-sub truncate" style={{ maxWidth: 160 }}>
               {proj?.name}
             </div>
+            {(row.packageName || row.activityName) && (
+              <div className="person-cell-sub truncate" style={{ maxWidth: 160 }}>
+                {[row.packageName, row.activityName].filter(Boolean).join(' • ')}
+              </div>
+            )}
           </div>
         );
       },
@@ -351,7 +572,7 @@ export function Tasks() {
       key: 'assignedTo',
       label: 'Assigned Employee',
       render: (row) => {
-        const emp = employees.find((e) => e.id === row.assignedTo);
+        const emp = employeeMap[String(row.assignedTo)];
         return emp ? (
           <div className="person-cell">
             <Avatar name={emp.fullName} src={emp.profileImage} size="xs" />
@@ -684,9 +905,8 @@ export function Tasks() {
                       return (
                         <div
                           key={task.id}
-                          className={`kanban-card ${overdue ? 'overdue' : ''} ${
-                            task.isActive === false ? 'inactive' : ''
-                          }`}
+                          className={`kanban-card ${overdue ? 'overdue' : ''} ${task.isActive === false ? 'inactive' : ''
+                            }`}
                           draggable={isLead}
                           onDragStart={(e) => isLead && onDragStart(e, task.id)}
                           onDragEnd={() => {
@@ -799,13 +1019,25 @@ export function Tasks() {
               <div className="meta-item">
                 <span className="meta-label">Assigned Employee</span>
                 <span className="meta-value">
-                  {employees.find((e) => e.id === detailTask.assignedTo)?.fullName || detailTask.assignedTo}
+                  {employeeMap[String(detailTask.assignedTo)]?.fullName || detailTask.assignedTo}
                 </span>
               </div>
               <div className="meta-item">
                 <span className="meta-label">Status</span>
                 <StatusBadge status={detailTask.status} />
               </div>
+              {detailTask.packageName && (
+                <div className="meta-item">
+                  <span className="meta-label">Package</span>
+                  <span className="meta-value">{detailTask.packageName}</span>
+                </div>
+              )}
+              {detailTask.activityName && (
+                <div className="meta-item">
+                  <span className="meta-label">Activity</span>
+                  <span className="meta-value">{detailTask.activityName}</span>
+                </div>
+              )}
               <div className="meta-item">
                 <span className="meta-label">Timeline</span>
                 <span className="meta-value">
@@ -907,17 +1139,88 @@ export function Tasks() {
             label="Project"
             name="projectId"
             value={form.projectId}
+            placeholder={projectsLoading ? 'Loading assigned projects...' : 'Select a project'}
+            hint={projectsError || undefined}
             onChange={(e) => {
               const projId = e.target.value;
-              const projTeam = getProjectEmployees(projId);
+              const projTeam = getAssignedEmployeesForProject(projId);
               setForm((prev) => ({
                 ...prev,
                 projectId: projId,
-                assignedTo: projTeam[0]?.id || prev.assignedTo,
+                packageId: '',
+                activityId: '',
+                assignedTo: projTeam[0] ? String(projTeam[0].id) : '',
               }));
             }}
-            options={visibleProjects.map((p) => ({ value: p.id, label: `${p.id} — ${p.name}` }))}
+            options={visibleProjects.map((p) => ({ value: String(p.id), label: `${p.projectCode} — ${p.name}` }))}
             error={errors.projectId}
+            required
+          />
+          <FormSelect
+            label="Package"
+            name="packageId"
+            value={form.packageId}
+            placeholder={
+              !form.projectId
+                ? 'Select a project first'
+                : packagesLoading
+                  ? 'Loading packages...'
+                  : projectPackages.length === 0
+                    ? 'No packages for this project'
+                    : 'Select a package'
+            }
+            hint={packagesError || undefined}
+            disabled={!form.projectId || packagesLoading || projectPackages.length === 0}
+            onChange={(e) => {
+              const nextPackageId = e.target.value;
+              setForm((prev) => ({
+                ...prev,
+                packageId: nextPackageId,
+                activityId: '',
+              }));
+            }}
+            options={projectPackages.map((pkg) => ({
+              value: String(pkg.id),
+              label: pkg.name,
+            }))}
+            error={errors.packageId}
+            required={projectPackages.length > 0}
+          />
+          <FormSelect
+            label="Activity"
+            name="activityId"
+            value={form.activityId}
+            placeholder={
+              !form.packageId
+                ? 'Select a package first'
+                : packageActivityOptions.length === 0
+                  ? 'No activities in this package'
+                  : 'Select an activity'
+            }
+            disabled={!form.packageId || packageActivityOptions.length === 0}
+            onChange={(e) => setForm({ ...form, activityId: e.target.value })}
+            options={packageActivityOptions}
+            error={errors.activityId}
+            required={packageActivityOptions.length > 0}
+          />
+          <FormSelect
+            label="Assign Employee"
+            name="assignedTo"
+            value={form.assignedTo}
+            placeholder={
+              !form.projectId
+                ? 'Select a project first'
+                : formAssignableEmployees.length === 0
+                  ? 'No employees assigned to this project'
+                  : 'Select an employee'
+            }
+            disabled={!form.projectId || formAssignableEmployees.length === 0}
+            onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
+            options={formAssignableEmployees.map((emp) => ({
+              value: String(emp.id),
+              label: `${emp.fullName} (${emp.id})`,
+            }))}
+            error={errors.assignedTo}
             required
           />
           <FormInput
@@ -939,18 +1242,6 @@ export function Tasks() {
             error={errors.description}
             required
             fullWidth
-          />
-          <FormSelect
-            label="Assign Employee"
-            name="assignedTo"
-            value={form.assignedTo}
-            onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
-            options={formAssignableEmployees.map((emp) => ({
-              value: emp.id,
-              label: `${emp.fullName} (${emp.id})`,
-            }))}
-            error={errors.assignedTo}
-            required
           />
           <FormSelect
             label="Priority"
@@ -1069,9 +1360,8 @@ export function Tasks() {
         onConfirm={handleToggleConfirm}
         tone={confirmTask?.isActive !== false ? 'danger' : 'success'}
         title={confirmTask?.isActive !== false ? 'Inactivate Task?' : 'Reactivate Task?'}
-        message={`Mark "${confirmTask?.title}" (${confirmTask?.id}) as ${
-          confirmTask?.isActive !== false ? 'Inactive' : 'Active'
-        }?`}
+        message={`Mark "${confirmTask?.title}" (${confirmTask?.id}) as ${confirmTask?.isActive !== false ? 'Inactive' : 'Active'
+          }?`}
         confirmLabel={confirmTask?.isActive !== false ? 'Inactivate' : 'Reactivate'}
       />
     </div>

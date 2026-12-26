@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   AlertCircle,
@@ -10,11 +10,18 @@ import {
   CheckSquare,
   DollarSign,
   FileText,
+  Search,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { getProjectById } from '../../services/projectApi';
+import { useToast } from '../../context/ToastContext';
+import { listEmployees } from '../../services/employeeApi';
+import { getProjectById, updateProjectApi } from '../../services/projectApi';
+import { listRoles } from '../../services/roleApi';
 import { CHART_COLORS, TASK_STATUS_COLORS } from '../../utils/constants';
 import {
   formatCurrency,
@@ -27,25 +34,42 @@ import { Avatar } from '../../components/Common/Avatar';
 import { ProgressBar } from '../../components/Common/ProgressBar';
 import { EmptyState } from '../../components/Common/EmptyState';
 import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
+import { Modal } from '../../components/Modals/Modal';
 import { ChartCard, CustomChartTooltip, DonutLegend } from '../../components/Charts/ChartWidgets';
 import './Projects.css';
 
 export function ProjectDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { currentUser, roleType } = useAuth();
+  const { toast } = useToast();
   const {
     tasks,
     activities,
     employees,
+    roles: cachedRoles,
+    logActivity,
     getProjectSupervisor,
     getProjectEmployees,
     getProjectProgress,
   } = useData();
 
+  const canAssignEmployees = roleType === 'lead' || roleType === 'ceo' || roleType === 'admin';
+
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Assign Employees modal state (available to Lead, CEO, Admin)
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [availableEmployees, setAvailableEmployees] = useState([]);
+  const [assignLoading, setAssignLoading] = useState(false);
+  const [assignError, setAssignError] = useState('');
+  const [assignSearch, setAssignSearch] = useState('');
+  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
+  const [savingAssign, setSavingAssign] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -86,6 +110,161 @@ export function ProjectDetails() {
         : [],
     [project, getProjectEmployees]
   );
+
+  // Load active Employee-role users whenever the Assign Employees modal opens
+  useEffect(() => {
+    if (!assignModalOpen) return undefined;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchEmployeesForAssign() {
+      setAssignLoading(true);
+      setAssignError('');
+      try {
+        const [empResult, roleResult] = await Promise.all([
+          listEmployees(
+            { status: 'Active', page: 1, pageSize: 1000, sortBy: 'fullName', sortOrder: 'asc' },
+            { signal: controller.signal }
+          ),
+          listRoles({ page: 1, pageSize: 1000 }, { signal: controller.signal }).catch(() => ({
+            items: cachedRoles,
+          })),
+        ]);
+        if (!active) return;
+
+        const roleMap = {};
+        (roleResult.items || cachedRoles || []).forEach((r) => {
+          if (r?.id) roleMap[String(r.id)] = r;
+        });
+
+        const emps = (empResult.items || [])
+          .filter((emp) => {
+            if (!emp || !emp.id || emp.status === 'Inactive') return false;
+            const roleObj = roleMap[String(emp.roleId)];
+            const rawType = String(roleObj?.systemType || emp.roleType || '').toLowerCase();
+            const rawName = String(roleObj?.name || '').trim().toLowerCase();
+            return rawType === 'employee' || rawName === 'employee';
+          })
+          .map((emp) => ({ ...emp, id: String(emp.id) }))
+          .sort((a, b) => String(a.fullName || a.id).localeCompare(String(b.fullName || b.id)));
+
+        setAvailableEmployees(emps);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setAssignError(err?.message || 'Failed to load employees.');
+      } finally {
+        if (active) setAssignLoading(false);
+      }
+    }
+
+    fetchEmployeesForAssign();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [assignModalOpen, cachedRoles]);
+
+  const availableEmployeeMap = useMemo(() => {
+    const map = {};
+    availableEmployees.forEach((emp) => {
+      map[String(emp.id)] = emp;
+    });
+    return map;
+  }, [availableEmployees]);
+
+  const filteredAssignEmployees = useMemo(() => {
+    const q = assignSearch.trim().toLowerCase();
+    if (!q) return availableEmployees;
+    return availableEmployees.filter(
+      (emp) =>
+        String(emp.fullName || '').toLowerCase().includes(q) ||
+        String(emp.id || '').toLowerCase().includes(q) ||
+        String(emp.department || '').toLowerCase().includes(q) ||
+        String(emp.jobTitle || '').toLowerCase().includes(q)
+    );
+  }, [availableEmployees, assignSearch]);
+
+  const allFilteredEmployeesSelected =
+    filteredAssignEmployees.length > 0 &&
+    filteredAssignEmployees.every((emp) => selectedEmployeeIds.includes(String(emp.id)));
+
+  const openAssignModal = () => {
+    if (!project) return;
+    const existingIds = Array.isArray(project.assignedTo)
+      ? project.assignedTo.map(String)
+      : team.map((m) => String(m.id));
+    setSelectedEmployeeIds(existingIds);
+    setAssignSearch('');
+    setAssignError('');
+    setAssignModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (!canAssignEmployees || !project || searchParams.get('assign') !== '1') return;
+    const existingIds = Array.isArray(project.assignedTo)
+      ? project.assignedTo.map(String)
+      : team.map((m) => String(m.id));
+    setSelectedEmployeeIds(existingIds);
+    setAssignSearch('');
+    setAssignError('');
+    setAssignModalOpen(true);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('assign');
+    setSearchParams(nextParams, { replace: true });
+  }, [canAssignEmployees, project, searchParams, setSearchParams, team]);
+
+  const toggleAssignEmployee = (empId) => {
+    const key = String(empId);
+    setSelectedEmployeeIds((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+
+  const handleSelectAllFilteredEmployees = () => {
+    const ids = filteredAssignEmployees.map((emp) => String(emp.id));
+    if (ids.length === 0) return;
+    setSelectedEmployeeIds((prev) => Array.from(new Set([...prev, ...ids])));
+  };
+
+  const handleClearAssignEmployees = () => {
+    const empIdSet = new Set(availableEmployees.map((e) => String(e.id)));
+    // Keep non-employee IDs (e.g. assigned Leads) intact when clearing employee selections
+    setSelectedEmployeeIds((prev) => prev.filter((id) => !empIdSet.has(String(id))));
+  };
+
+  const handleSaveAssignments = async () => {
+    if (!project || savingAssign) return;
+    setSavingAssign(true);
+    setAssignError('');
+    try {
+      const updated = await updateProjectApi(project.id, {
+        assignedTo: Array.from(new Set(selectedEmployeeIds.map(String))),
+      });
+      setProject(updated);
+      logActivity?.({
+        actorId: currentUser?.id,
+        category: 'assignment',
+        projectId: project.id,
+        title: `Updated team for ${project.name}`,
+        description: `${selectedEmployeeIds.length} member(s) assigned.`,
+      });
+      toast.success(`Team assignments updated for "${project.name}".`);
+      setAssignModalOpen(false);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      const msg = err?.message || 'Failed to update assigned employees.';
+      setAssignError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingAssign(false);
+    }
+  };
+
+  const selectedOnlyEmployeeIds = useMemo(() => {
+    const empIdSet = new Set(availableEmployees.map((e) => String(e.id)));
+    return selectedEmployeeIds.filter((id) => empIdSet.has(String(id)));
+  }, [selectedEmployeeIds, availableEmployees]);
   const projectTasks = useMemo(
     () =>
       project
@@ -272,6 +451,16 @@ export function ProjectDetails() {
               <h3 className="panel-title">Project Team ({team.length})</h3>
               <p className="panel-subtitle">Allocated engineers, designers, and specialists</p>
             </div>
+            {canAssignEmployees && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={openAssignModal}
+              >
+                <UserPlus size={15} />
+                Assign Employees
+              </button>
+            )}
           </div>
           <div className="panel-body">
             {team.length === 0 ? (
@@ -410,6 +599,153 @@ export function ProjectDetails() {
           </div>
         </div>
       </div>
+
+      {/* Assign Employees Modal (Lead, CEO, Admin) */}
+      <Modal
+        isOpen={assignModalOpen}
+        onClose={() => {
+          if (!savingAssign) setAssignModalOpen(false);
+        }}
+        title={`Assign Employees — ${project.name}`}
+        subtitle={`Select employees to assign to ${project.id}. Existing Leads remain assigned.`}
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setAssignModalOpen(false)}
+              disabled={savingAssign}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleSaveAssignments}
+              disabled={savingAssign || assignLoading}
+            >
+              {savingAssign ? 'Saving...' : 'Save Assignments'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex-col gap-3">
+          <div className="proj-assign-header">
+            <span className="form-label">
+              Employees
+              {selectedOnlyEmployeeIds.length > 0 && (
+                <span className="proj-assign-count">
+                  {selectedOnlyEmployeeIds.length} selected
+                </span>
+              )}
+            </span>
+            <div className="proj-assign-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleSelectAllFilteredEmployees}
+                disabled={filteredAssignEmployees.length === 0 || allFilteredEmployeesSelected}
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleClearAssignEmployees}
+                disabled={selectedOnlyEmployeeIds.length === 0}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          {selectedOnlyEmployeeIds.length > 0 && (
+            <div className="proj-assign-selected">
+              {selectedOnlyEmployeeIds.map((empId) => {
+                const member = availableEmployeeMap[String(empId)];
+                const label = member?.fullName || empId;
+                return (
+                  <span key={empId} className="proj-assign-chip">
+                    <span>{label}</span>
+                    <button
+                      type="button"
+                      className="proj-assign-chip-remove"
+                      onClick={() => toggleAssignEmployee(empId)}
+                      aria-label={`Remove ${label}`}
+                      title={`Remove ${label}`}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="proj-assign-box">
+            <div className="proj-assign-search">
+              <Search size={14} className="text-muted" aria-hidden="true" />
+              <input
+                type="text"
+                className="proj-assign-search-input"
+                value={assignSearch}
+                onChange={(e) => setAssignSearch(e.target.value)}
+                placeholder="Search employees by name, ID, department..."
+              />
+              {assignSearch && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon-sm"
+                  onClick={() => setAssignSearch('')}
+                  aria-label="Clear search"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            <div className="proj-assign-list" role="group" aria-label="Employees list">
+              {assignLoading && availableEmployees.length === 0 ? (
+                <div className="proj-assign-empty">Loading employees...</div>
+              ) : assignError && availableEmployees.length === 0 ? (
+                <div className="proj-assign-empty text-danger">{assignError}</div>
+              ) : filteredAssignEmployees.length === 0 ? (
+                <div className="proj-assign-empty">No matching employees found.</div>
+              ) : (
+                filteredAssignEmployees.map((member) => {
+                  const idStr = String(member.id);
+                  const checked = selectedEmployeeIds.includes(idStr);
+                  const metaParts = [idStr, member.jobTitle || member.department].filter(Boolean);
+                  return (
+                    <label
+                      key={idStr}
+                      className={`proj-assign-option ${checked ? 'checked' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleAssignEmployee(idStr)}
+                      />
+                      <Avatar name={member.fullName || idStr} src={member.profileImage} size="xs" />
+                      <span className="proj-assign-option-body">
+                        <span className="proj-assign-option-name">
+                          {member.fullName || idStr}
+                        </span>
+                        <span className="proj-assign-option-meta">{metaParts.join(' • ')}</span>
+                      </span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {assignError && availableEmployees.length > 0 && (
+            <span className="form-error">{assignError}</span>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -12,7 +12,7 @@ export function normalizeActivity(item) {
     projectId: item.projectId ?? item.project_id ?? '',
     projectName: item.projectName ?? item.project_name ?? '',
     name: item.name ?? item.activity_name ?? item.activityName ?? '',
-    remarks: item.remarks ?? '',
+    description: item.description ?? item.remarks ?? '',
     createdAt: item.createdAt ?? item.created_at ?? null,
     updatedAt: item.updatedAt ?? item.updated_at ?? null,
   };

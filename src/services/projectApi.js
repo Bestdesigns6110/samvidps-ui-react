@@ -15,6 +15,36 @@ export function normalizeProject(item) {
   const rawProgress = item.progress ?? item.completion_percentage ?? item.completionPercentage;
   const rawTeamSize = item.teamSize ?? item.team_size ?? item.employeeCount ?? item.employee_count;
 
+  const rawTeamMembers = Array.isArray(item.teamMembers ?? item.team_members ?? item.employees)
+    ? item.teamMembers ?? item.team_members ?? item.employees
+    : null;
+  const rawAssignedTo =
+    item.assignedTo ??
+    item.assigned_to ??
+    item.assignedEmployeeIds ??
+    item.assigned_employee_ids;
+
+  const extractIds = (list) =>
+    (Array.isArray(list) ? list : [])
+      .map((val) =>
+        val && typeof val === 'object' ? (val.id ?? val.employeeId ?? val.employee_id) : val
+      )
+      .filter((val) => val !== undefined && val !== null && String(val).trim() !== '')
+      .map(String);
+
+  let assignedTo = [];
+  if (Array.isArray(rawAssignedTo)) {
+    assignedTo = extractIds(rawAssignedTo);
+  } else {
+    const derived = new Set(extractIds(rawTeamMembers));
+    const supId = item.supervisor?.id ?? item.supervisorId ?? item.supervisor_id;
+    if (supId !== undefined && supId !== null && String(supId).trim() !== '') {
+      derived.add(String(supId));
+    }
+    assignedTo = Array.from(derived);
+  }
+  assignedTo = Array.from(new Set(assignedTo));
+
   return {
     ...item,
     id: item.id ?? item.project_id ?? item.projectId ?? '',
@@ -40,9 +70,8 @@ export function normalizeProject(item) {
         ? null
         : Number(rawTeamSize),
     supervisor: item.supervisor ?? null,
-    teamMembers: Array.isArray(item.teamMembers ?? item.team_members ?? item.employees)
-      ? item.teamMembers ?? item.team_members ?? item.employees
-      : null,
+    teamMembers: rawTeamMembers,
+    assignedTo,
     tasks: Array.isArray(item.tasks) ? item.tasks : null,
     activities: Array.isArray(item.activities) ? item.activities : null,
     createdBy: item.createdBy ?? item.created_by ?? null,

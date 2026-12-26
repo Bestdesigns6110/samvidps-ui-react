@@ -3,16 +3,17 @@ import {
   AlertCircle,
   Briefcase,
   Edit3,
-  MessageSquareText,
   Package as PackageIcon,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import { listActivities } from '../../services/activityApi';
 import { listProjects } from '../../services/projectApi';
 import {
   createPackageApi,
@@ -38,6 +39,7 @@ import './Packages.css';
 const EMPTY_FORM = {
   projectId: '',
   name: '',
+  activityIds: [],
   remarks: '',
 };
 
@@ -50,6 +52,12 @@ export function Packages() {
   const [projects, setProjects] = useState([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState('');
+
+  // Activities bulk multi-select state
+  const [activities, setActivities] = useState([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(true);
+  const [activitiesError, setActivitiesError] = useState('');
+  const [activitySearch, setActivitySearch] = useState('');
 
   // Packages list state
   const [rows, setRows] = useState([]);
@@ -113,6 +121,35 @@ export function Packages() {
     };
   }, [refreshKey]);
 
+  // Load activities for bulk multi-select and table badges
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchActivities() {
+      setActivitiesLoading(true);
+      setActivitiesError('');
+      try {
+        const result = await listActivities(
+          { page: 1, pageSize: 1000, sortBy: 'name', sortOrder: 'asc' },
+          { signal: controller.signal }
+        );
+        if (active) setActivities(result.items || []);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setActivitiesError(err?.message || 'Failed to load activities.');
+      } finally {
+        if (active) setActivitiesLoading(false);
+      }
+    }
+
+    fetchActivities();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [refreshKey]);
+
   // Load packages list
   useEffect(() => {
     const controller = new AbortController();
@@ -156,6 +193,57 @@ export function Packages() {
     setRefreshKey((k) => k + 1);
   }, []);
 
+  const activityMap = useMemo(() => {
+    const map = {};
+    activities.forEach((a) => {
+      if (a?.id !== undefined && a?.id !== '') {
+        map[String(a.id)] = a;
+      }
+    });
+    return map;
+  }, [activities]);
+
+  const filteredActivities = useMemo(() => {
+    const q = activitySearch.trim().toLowerCase();
+    if (!q) return activities;
+    return activities.filter(
+      (a) =>
+        String(a.name || '').toLowerCase().includes(q) ||
+        String(a.description || '').toLowerCase().includes(q)
+    );
+  }, [activities, activitySearch]);
+
+  const toggleActivity = (id) => {
+    const key = String(id);
+    setForm((prev) => {
+      const exists = prev.activityIds.includes(key);
+      return {
+        ...prev,
+        activityIds: exists
+          ? prev.activityIds.filter((item) => item !== key)
+          : [...prev.activityIds, key],
+      };
+    });
+  };
+
+  const handleSelectAllFiltered = () => {
+    const filteredIds = filteredActivities.map((a) => String(a.id));
+    if (filteredIds.length === 0) return;
+    setForm((prev) => {
+      const nextSet = new Set(prev.activityIds);
+      filteredIds.forEach((id) => nextSet.add(id));
+      return { ...prev, activityIds: Array.from(nextSet) };
+    });
+  };
+
+  const handleClearAllActivities = () => {
+    setForm((prev) => ({ ...prev, activityIds: [] }));
+  };
+
+  const allFilteredSelected =
+    filteredActivities.length > 0 &&
+    filteredActivities.every((a) => form.activityIds.includes(String(a.id)));
+
   const projectMap = useMemo(() => {
     const map = {};
     projects.forEach((p) => {
@@ -170,7 +258,7 @@ export function Packages() {
     () =>
       projects.map((p) => ({
         value: String(p.id),
-        label: p.name ? `${p.id} — ${p.name}` : String(p.id),
+        label: p.name ? `${p.projectCode} — ${p.name}` : String(p.id),
       })),
     [projects]
   );
@@ -222,6 +310,7 @@ export function Packages() {
   const resetForm = () => {
     setEditingPkg(null);
     setForm(EMPTY_FORM);
+    setActivitySearch('');
     setErrors({});
     setFormError('');
   };
@@ -242,8 +331,10 @@ export function Packages() {
     setForm({
       projectId: String(pkg.projectId ?? ''),
       name: pkg.name || '',
+      activityIds: Array.isArray(pkg.activityIds) ? pkg.activityIds.map(String) : [],
       remarks: pkg.remarks || '',
     });
+    setActivitySearch('');
     setErrors({});
     setFormError('');
     setModalOpen(true);
@@ -271,6 +362,7 @@ export function Packages() {
       projectId: form.projectId,
       projectName: selectedProject?.name || '',
       name: form.name.trim(),
+      activityIds: form.activityIds,
       remarks: form.remarks.trim() || null,
     };
 
@@ -343,6 +435,39 @@ export function Packages() {
           <div>
             <div className="font-semibold">{label}</div>
             {row.projectId && <div className="person-cell-sub mono-id">{row.projectId}</div>}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'activities',
+      label: 'Activities',
+      render: (row) => {
+        const inlineNames = {};
+        if (Array.isArray(row.activities)) {
+          row.activities.forEach((a) => {
+            if (a && typeof a === 'object') {
+              const id = a.id ?? a.activity_id ?? a.activityId;
+              const name = a.name ?? a.activity_name ?? a.activityName;
+              if (id !== undefined && name) inlineNames[String(id)] = name;
+            }
+          });
+        }
+        const ids = Array.isArray(row.activityIds) ? row.activityIds : [];
+        if (ids.length === 0) return <span className="text-muted">—</span>;
+        const labels = ids.map((id) => activityMap[String(id)]?.name || inlineNames[String(id)] || id);
+        return (
+          <div className="pkg-activity-chips" title={labels.join(', ')}>
+            {labels.slice(0, 2).map((lbl, idx) => (
+              <span key={`${ids[idx]}-${idx}`} className="pkg-activity-chip">
+                {lbl}
+              </span>
+            ))}
+            {labels.length > 2 && (
+              <span className="pkg-activity-chip pkg-activity-chip-more">
+                +{labels.length - 2}
+              </span>
+            )}
           </div>
         );
       },
@@ -470,7 +595,7 @@ export function Packages() {
 
         {loading ? (
           <div style={{ padding: 20 }}>
-            <LoadingSkeleton rows={5} />
+            <LoadingSkeleton variant="table" count={5} />
           </div>
         ) : (
           <>
@@ -560,6 +685,118 @@ export function Packages() {
             required
             fullWidth
           />
+
+          <div className="form-group form-col-full">
+            <div className="pkg-activities-header">
+              <label className="form-label" htmlFor="pkg-activity-search">
+                Activities
+                {form.activityIds.length > 0 && (
+                  <span className="pkg-activities-count">{form.activityIds.length} selected</span>
+                )}
+              </label>
+              <div className="pkg-activities-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleSelectAllFiltered}
+                  disabled={filteredActivities.length === 0 || allFilteredSelected}
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleClearAllActivities}
+                  disabled={form.activityIds.length === 0}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            {form.activityIds.length > 0 && (
+              <div className="pkg-activities-selected">
+                {form.activityIds.map((actId) => {
+                  const actName = activityMap[String(actId)]?.name || actId;
+                  return (
+                    <span key={actId} className="pkg-activity-chip">
+                      {actName}
+                      <button
+                        type="button"
+                        className="pkg-activity-chip-remove"
+                        onClick={() => toggleActivity(actId)}
+                        aria-label={`Remove ${actName}`}
+                        title={`Remove ${actName}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="pkg-activities-box">
+              <div className="pkg-activities-search">
+                <Search size={14} className="text-muted" aria-hidden="true" />
+                <input
+                  id="pkg-activity-search"
+                  type="text"
+                  className="pkg-activities-search-input"
+                  value={activitySearch}
+                  onChange={(e) => setActivitySearch(e.target.value)}
+                  placeholder="Search activities to select..."
+                />
+                {activitySearch && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon-sm"
+                    onClick={() => setActivitySearch('')}
+                    aria-label="Clear activity search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="pkg-activities-list" role="group" aria-label="Activities list">
+                {activitiesLoading && activities.length === 0 ? (
+                  <div className="pkg-activities-empty">Loading activities...</div>
+                ) : activitiesError && activities.length === 0 ? (
+                  <div className="pkg-activities-empty text-danger">{activitiesError}</div>
+                ) : filteredActivities.length === 0 ? (
+                  <div className="pkg-activities-empty">No matching activities found.</div>
+                ) : (
+                  filteredActivities.map((act) => {
+                    const idStr = String(act.id);
+                    const checked = form.activityIds.includes(idStr);
+                    return (
+                      <label
+                        key={idStr}
+                        className={`pkg-activity-option ${checked ? 'checked' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleActivity(idStr)}
+                        />
+                        <span className="pkg-activity-option-body">
+                          <span className="pkg-activity-option-name">{act.name}</span>
+                          {act.description && (
+                            <span className="pkg-activity-option-desc">{act.description}</span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+            {activitiesError && activities.length > 0 && (
+              <span className="form-error">{activitiesError}</span>
+            )}
+          </div>
+
           <FormTextarea
             label="Remarks"
             name="remarks"

@@ -57,7 +57,6 @@ const EMPTY_FORM = {
   qualification: '',
   experience: '',
   skillsText: '',
-  reportingManagerId: '',
   resumeName: '',
   resumeFile: null,
   resumeRemoved: false,
@@ -69,12 +68,6 @@ const EMPTY_FORM = {
 function isEmployeeRoleObj(roleObj) {
   return Boolean(
     roleObj && (roleObj.name?.trim().toLowerCase() === 'employee' || roleObj.id === 'ROLE004')
-  );
-}
-
-function isLeadRoleObj(roleObj) {
-  return Boolean(
-    roleObj && (roleObj.name?.trim().toLowerCase() === 'lead' || roleObj.systemType === 'lead')
   );
 }
 
@@ -101,10 +94,6 @@ export function Employees() {
   const [apiRoles, setApiRoles] = useState(null);
   const [loadingRoles, setLoadingRoles] = useState(true);
   const [rolesError, setRolesError] = useState('');
-
-  const [leadEmployees, setLeadEmployees] = useState([]);
-  const [loadingLeads, setLoadingLeads] = useState(false);
-  const [leadsError, setLeadsError] = useState('');
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -222,79 +211,6 @@ export function Employees() {
     [apiRoles, cachedRoles]
   );
 
-  const isRoleEmployee = useCallback(
-    (roleId) => isEmployeeRoleObj(effectiveRoles.find((r) => r.id === roleId)),
-    [effectiveRoles]
-  );
-
-  const isEmployeeRole = useMemo(
-    () => isRoleEmployee(form.roleId),
-    [isRoleEmployee, form.roleId]
-  );
-
-  const leadRoleIds = useMemo(
-    () => new Set(effectiveRoles.filter(isLeadRoleObj).map((r) => r.id)),
-    [effectiveRoles]
-  );
-
-  const leadRoleIdsKey = useMemo(
-    () => Array.from(leadRoleIds).sort().join(','),
-    [leadRoleIds]
-  );
-
-  // Fetch active Lead-role employees when the Reporting Manager / Lead field is visible
-  useEffect(() => {
-    if (!modalOpen || !isEmployeeRole) return undefined;
-
-    const controller = new AbortController();
-    let active = true;
-
-    async function fetchLeads() {
-      setLoadingLeads(true);
-      setLeadsError('');
-      try {
-        const leadIds = leadRoleIdsKey ? leadRoleIdsKey.split(',') : [];
-        const params =
-          leadIds.length === 1
-            ? { roleId: leadIds[0], status: 'Active', page: 1, pageSize: 1000 }
-            : { status: 'Active', page: 1, pageSize: 1000 };
-        const result = await listEmployees(params, { signal: controller.signal });
-        if (!active) return;
-        const leadsOnly = result.items.filter(
-          (emp) =>
-            emp.status !== 'Inactive' &&
-            (leadIds.includes(emp.roleId) || emp.roleType === 'lead')
-        );
-        setLeadEmployees(leadsOnly);
-        upsertEmployees(leadsOnly);
-      } catch (err) {
-        if (!active || err?.name === 'AbortError') return;
-        setLeadEmployees([]);
-        setLeadsError(err?.message || 'Failed to load Lead employees.');
-      } finally {
-        if (active) setLoadingLeads(false);
-      }
-    }
-
-    fetchLeads();
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [modalOpen, isEmployeeRole, leadRoleIdsKey, upsertEmployees]);
-
-  const managerOptions = useMemo(
-    () =>
-      leadEmployees
-        .filter((e) => e.id !== editingEmp?.id)
-        .map((e) => ({
-          value: e.id,
-          label: `${e.fullName} (${e.id}${e.jobTitle || e.designation ? ` • ${e.jobTitle || e.designation}` : ''})`,
-        })),
-    [leadEmployees, editingEmp]
-  );
-
   const getProjectCount = (emp) => {
     if (typeof emp.projectCount === 'number') return emp.projectCount;
     const type = emp.roleType === 'lead' ? 'supervisor' : 'employee';
@@ -355,11 +271,9 @@ export function Employees() {
     setForm({
       ...EMPTY_FORM,
       roleId: defaultRole?.id || '',
-      reportingManagerId: '',
     });
     setErrors({});
     setModalError('');
-    setLeadsError('');
     setModalOpen(true);
   };
 
@@ -375,7 +289,6 @@ export function Employees() {
       qualification: emp.qualification || '',
       experience: emp.experience || '',
       skillsText: (emp.skills || []).join(', '),
-      reportingManagerId: emp.reportingManagerId || '',
       resumeName: emp.resumeName || '',
       resumeFile: null,
       resumeRemoved: false,
@@ -385,7 +298,6 @@ export function Employees() {
     });
     setErrors({});
     setModalError('');
-    setLeadsError('');
     setModalOpen(true);
   };
 
@@ -412,8 +324,6 @@ export function Employees() {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const wasEmployeeRole = editingEmp ? isRoleEmployee(editingEmp.roleId) : false;
-
     // Sent as multipart/form-data directly to POST/PATCH /api/employees (includes optional `resume` file)
     const payload = {
       ...(editingEmp ? {} : { id: form.id.trim() }),
@@ -425,11 +335,6 @@ export function Employees() {
       qualification: form.qualification.trim(),
       experience: form.experience.trim(),
       skills: parsedSkills,
-      ...(isEmployeeRole
-        ? { reportingManagerId: form.reportingManagerId || null }
-        : !editingEmp || wasEmployeeRole
-          ? { reportingManagerId: null }
-          : {}),
       roleId: form.roleId,
       joiningDate: form.joiningDate,
       location: form.location.trim(),
@@ -888,41 +793,16 @@ export function Employees() {
               placeholder={loadingRoles ? 'Loading roles...' : 'Select a role'}
               error={errors.roleId}
               hint={rolesError || undefined}
-              onChange={(e) => {
-                const nextRoleId = e.target.value;
-                const nextIsEmployee = isRoleEmployee(nextRoleId);
-                setForm((prev) => ({
-                  ...prev,
-                  roleId: nextRoleId,
-                  reportingManagerId: nextIsEmployee ? prev.reportingManagerId : '',
-                }));
-              }}
+              onChange={(e) => setForm((prev) => ({ ...prev, roleId: e.target.value }))}
               options={effectiveRoles
                 .filter((r) => r.status === 'Active' || r.id === form.roleId)
                 .map((r) => ({
                   value: r.id,
                   label: r.systemType ? `${r.name}` : r.name,
                 }))}
-              fullWidth={!isEmployeeRole}
+              fullWidth
               required
             />
-            {isEmployeeRole && (
-              <FormSelect
-                label="Reporting Manager / Lead"
-                name="reportingManagerId"
-                value={form.reportingManagerId}
-                onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })}
-                placeholder={loadingLeads ? 'Loading leads...' : 'Select reporting lead'}
-                hint={
-                  leadsError ||
-                  (!loadingLeads && managerOptions.length === 0
-                    ? 'No active Lead-role employees found'
-                    : undefined)
-                }
-                disabled={loadingLeads}
-                options={managerOptions}
-              />
-            )}
             <FormInput
               label="Location"
               name="location"
