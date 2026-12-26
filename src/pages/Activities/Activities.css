@@ -1,0 +1,12 @@
+/* ==========================================================================
+   Activities Management Page Styles
+   ========================================================================== */
+
+.act-remarks-preview {
+  max-width: 340px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}

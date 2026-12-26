@@ -6,6 +6,7 @@ import {
   Edit3,
   Eye,
   FileSpreadsheet,
+  FolderPlus,
   Image as ImageIcon,
   Plus,
   RefreshCw,
@@ -116,6 +117,32 @@ export function BidRequests() {
   const [errors, setErrors] = useState({});
   const [modalError, setModalError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const hasProjectForBid = useCallback(
+    (bid) => String(bid?.project_created ?? '').trim().toLowerCase() === 'yes',
+    []
+  );
+
+  const handleCreateProjectFromBid = useCallback(
+    (bid, fallbackPayload = {}) => {
+      if (!bid?.id) return;
+      navigate('/projects', {
+        state: {
+          createProjectFromBid: {
+            id: bid.id,
+            quotation_number: bid.quotation_number,
+            prospect_name: bid.prospect_name || fallbackPayload.prospect_name,
+            currency: bid.currency || fallbackPayload.currency,
+            amount: bid.amount || fallbackPayload.amount,
+            scope: bid.scope || fallbackPayload.scope,
+            units: bid.units || fallbackPayload.units,
+            total_units: bid.total_units || fallbackPayload.total_units,
+          },
+        },
+      });
+    },
+    [navigate]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -357,20 +384,7 @@ export function BidRequests() {
 
       const newlyAwarded = payload.awarded === 'yes' && (!editingBid || editingBid.awarded !== 'yes');
       if (newlyAwarded && savedBid?.id) {
-        navigate('/projects', {
-          state: {
-            createProjectFromBid: {
-              id: savedBid.id,
-              quotation_number: savedBid.quotation_number,
-              prospect_name: savedBid.prospect_name || payload.prospect_name,
-              currency: savedBid.currency || payload.currency,
-              amount: savedBid.amount || payload.amount,
-              scope: savedBid.scope || payload.scope,
-              units: savedBid.units || payload.units,
-              total_units: savedBid.total_units || payload.total_units,
-            },
-          },
-        });
+        handleCreateProjectFromBid(savedBid, payload);
       }
     } catch (err) {
       const msg = err?.message || 'Failed to save bid request.';
@@ -476,26 +490,40 @@ export function BidRequests() {
       key: 'actions',
       label: 'Actions',
       align: 'right',
-      render: (row) => (
-        <div className="table-actions">
-          <button
-            type="button"
-            className="action-btn primary"
-            title="View bid details"
-            onClick={() => setViewingBid(row)}
-          >
-            <Eye size={16} />
-          </button>
-          <button
-            type="button"
-            className="action-btn primary"
-            title="Edit bid request"
-            onClick={() => openEditModal(row)}
-          >
-            <Edit3 size={16} />
-          </button>
-        </div>
-      ),
+      render: (row) => {
+        const canCreateProject = row.awarded === 'yes' && !hasProjectForBid(row);
+        return (
+          <div className="table-actions">
+            {canCreateProject && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                title="Create project from this awarded bid"
+                onClick={() => handleCreateProjectFromBid(row)}
+              >
+                <FolderPlus size={14} />
+                Create Project
+              </button>
+            )}
+            <button
+              type="button"
+              className="action-btn primary"
+              title="View bid details"
+              onClick={() => setViewingBid(row)}
+            >
+              <Eye size={16} />
+            </button>
+            <button
+              type="button"
+              className="action-btn primary"
+              title="Edit bid request"
+              onClick={() => openEditModal(row)}
+            >
+              <Edit3 size={16} />
+            </button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -826,6 +854,20 @@ export function BidRequests() {
             <button type="button" className="btn btn-secondary" onClick={() => setViewingBid(null)}>
               Close
             </button>
+            {viewingBid && viewingBid.awarded === 'yes' && !hasProjectForBid(viewingBid) && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const bid = viewingBid;
+                  setViewingBid(null);
+                  handleCreateProjectFromBid(bid);
+                }}
+              >
+                <FolderPlus size={15} />
+                Create Project
+              </button>
+            )}
             {viewingBid && (
               <button
                 type="button"

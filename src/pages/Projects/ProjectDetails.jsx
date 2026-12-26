@@ -1,7 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity,
+  AlertCircle,
   ArrowLeft,
   Building2,
   Calendar,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { useData } from '../../context/DataContext';
+import { getProjectById } from '../../services/projectApi';
 import { CHART_COLORS, TASK_STATUS_COLORS } from '../../utils/constants';
 import {
   formatCurrency,
@@ -24,6 +26,7 @@ import { StatusBadge } from '../../components/Common/StatusBadge';
 import { Avatar } from '../../components/Common/Avatar';
 import { ProgressBar } from '../../components/Common/ProgressBar';
 import { EmptyState } from '../../components/Common/EmptyState';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { ChartCard, CustomChartTooltip, DonutLegend } from '../../components/Charts/ChartWidgets';
 import './Projects.css';
 
@@ -31,7 +34,6 @@ export function ProjectDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const {
-    projects,
     tasks,
     activities,
     employees,
@@ -40,25 +42,75 @@ export function ProjectDetails() {
     getProjectProgress,
   } = useData();
 
-  const project = useMemo(() => projects.find((p) => p.id === id), [projects, id]);
+  const [project, setProject] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadProject() {
+      setLoading(true);
+      setError('');
+      try {
+        const data = await getProjectById(id, { signal: controller.signal });
+        if (active) setProject(data);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setProject(null);
+        setError(err?.message || `Unable to load project "${id}".`);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadProject();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [id, refreshKey]);
+
   const supervisor = useMemo(
-    () => (project ? getProjectSupervisor(project.id) : null),
+    () => (project ? project.supervisor || getProjectSupervisor(project.id) : null),
     [project, getProjectSupervisor]
   );
   const team = useMemo(
-    () => (project ? getProjectEmployees(project.id) : []),
+    () =>
+      project
+        ? Array.isArray(project.teamMembers)
+          ? project.teamMembers
+          : getProjectEmployees(project.id)
+        : [],
     [project, getProjectEmployees]
   );
   const projectTasks = useMemo(
-    () => (project ? tasks.filter((t) => t.projectId === project.id && t.isActive !== false) : []),
+    () =>
+      project
+        ? Array.isArray(project.tasks)
+          ? project.tasks.filter((t) => t.isActive !== false)
+          : tasks.filter((t) => t.projectId === project.id && t.isActive !== false)
+        : [],
     [project, tasks]
   );
   const progress = useMemo(
-    () => (project ? getProjectProgress(project.id) : 0),
+    () =>
+      project
+        ? typeof project.progress === 'number'
+          ? project.progress
+          : getProjectProgress(project.id)
+        : 0,
     [project, getProjectProgress]
   );
   const projectActivities = useMemo(
-    () => (project ? activities.filter((a) => a.projectId === project.id).slice(0, 8) : []),
+    () =>
+      project
+        ? Array.isArray(project.activities)
+          ? project.activities.slice(0, 8)
+          : activities.filter((a) => a.projectId === project.id).slice(0, 8)
+        : [],
     [project, activities]
   );
 
@@ -87,16 +139,36 @@ export function ProjectDetails() {
     [projectTasks]
   );
 
-  if (!project) {
+  if (loading) {
+    return (
+      <div className="panel panel-padded">
+        <LoadingSkeleton rows={6} />
+      </div>
+    );
+  }
+
+  if (error || !project) {
     return (
       <div className="panel panel-padded">
         <EmptyState
-          title="Project not found"
-          description={`No project matches ID "${id}".`}
+          icon={AlertCircle}
+          title={error ? 'Unable to load project' : 'Project not found'}
+          description={error || `No project matches ID "${id}".`}
           action={
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/projects')}>
-              Back to Projects
-            </button>
+            <div className="flex items-center gap-2">
+              {error && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setRefreshKey((k) => k + 1)}
+                >
+                  Retry
+                </button>
+              )}
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/projects')}>
+                Back to Projects
+              </button>
+            </div>
           }
         />
       </div>

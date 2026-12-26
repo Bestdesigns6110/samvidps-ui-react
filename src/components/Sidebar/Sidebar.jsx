@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   BarChart3,
   Bell,
   BookOpen,
@@ -15,6 +16,7 @@ import {
   LayoutDashboard,
   LogOut,
   Network,
+  Package,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -128,6 +130,18 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
           to: '/projects',
           label: 'Projects',
           icon: Briefcase,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/packages',
+          label: 'Packages',
+          icon: Package,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/activities',
+          label: 'Activities',
+          icon: Activity,
           roles: ['ceo', 'admin', 'lead'],
         },
         {

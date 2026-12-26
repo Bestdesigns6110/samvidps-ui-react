@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  AlertCircle,
   Briefcase,
   CheckCircle2,
   Edit3,
@@ -9,14 +10,21 @@ import {
   PauseCircle,
   Plus,
   Power,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { listClients } from '../../services/clientApi';
+import {
+  createProjectApi,
+  listProjects,
+  updateProjectApi,
+  updateProjectStatusApi,
+} from '../../services/projectApi';
 import { PROJECT_PRIORITIES, PROJECT_STATUSES } from '../../utils/constants';
 import { formatDate } from '../../utils/formatters';
-import { generateNextId } from '../../utils/idGenerator';
+import { generateNextProjectId } from '../../utils/idGenerator';
 import { StatCard } from '../../components/Cards/StatCard';
 import { DataTable } from '../../components/Tables/DataTable';
 import { SearchBar } from '../../components/Tables/SearchBar';
@@ -25,12 +33,14 @@ import { Pagination } from '../../components/Tables/Pagination';
 import { StatusBadge } from '../../components/Common/StatusBadge';
 import { ProgressBar } from '../../components/Common/ProgressBar';
 import { Avatar } from '../../components/Common/Avatar';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { Modal } from '../../components/Modals/Modal';
 import { ConfirmDialog } from '../../components/Modals/ConfirmDialog';
 import {
   DatePicker,
   FormInput,
   FormTextarea,
+  SearchableSelect,
 } from '../../components/Forms/FormControls';
 import './Projects.css';
 
@@ -51,20 +61,24 @@ export function Projects() {
   const { currentUser, roleType } = useAuth();
   const isLead = roleType === 'lead';
   const {
-    projects,
-    addProject,
-    updateProject,
-    toggleProjectActive,
+    logActivity,
     getProjectSupervisor,
     getProjectEmployees,
     getProjectProgress,
-    getSupervisorProjects,
   } = useData();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
 
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [apiStats, setApiStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
   const [activeFilter, setActiveFilter] = useState('');
@@ -78,15 +92,99 @@ export function Projects() {
   const [confirmProj, setConfirmProj] = useState(null);
   const [form, setForm] = useState(EMPTY_PROJECT);
   const [errors, setErrors] = useState({});
+  const [modalError, setModalError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [toggling, setToggling] = useState(false);
+
   const [clients, setClients] = useState([]);
   const [clientsLoading, setClientsLoading] = useState(true);
   const [clientsError, setClientsError] = useState('');
 
-  const nextProjectId = useMemo(() => generateNextId(projects, 'PRJ'), [projects]);
+  const nextProjectId = useMemo(
+    () => generateNextProjectId(rows, form.startDate),
+    [rows, form.startDate]
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchProjects() {
+      setLoading(true);
+      setApiError('');
+      try {
+        const result = await listProjects(
+          {
+            search: debouncedSearch,
+            status: statusFilter,
+            priority: priorityFilter,
+            isActive:
+              activeFilter === 'Active'
+                ? 'true'
+                : activeFilter === 'Inactive'
+                  ? 'false'
+                  : undefined,
+            supervisorId: isLead ? currentUser?.id : undefined,
+            sortBy: sortConfig.key,
+            sortOrder: sortConfig.direction,
+            page,
+            pageSize,
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        setRows(result.items);
+        setTotalCount(result.total);
+        setApiStats(result.stats);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setApiError(err?.message || 'Failed to load projects from the server.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    fetchProjects();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    debouncedSearch,
+    statusFilter,
+    priorityFilter,
+    activeFilter,
+    isLead,
+    currentUser?.id,
+    sortConfig.key,
+    sortConfig.direction,
+    page,
+    pageSize,
+    refreshKey,
+  ]);
+
+  const reloadProjects = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
   const clientNames = useMemo(() => {
-    const names = clients.map((client) => client.client_name).filter(Boolean);
-    if (form.clientName && !names.some((name) => name.toLowerCase() === form.clientName.toLowerCase())) {
-      names.push(form.clientName);
+    const seen = new Set();
+    const names = [];
+    clients.forEach((client) => {
+      const name = String(client.client_name || '').trim();
+      const key = name.toLowerCase();
+      if (!name || seen.has(key)) return;
+      seen.add(key);
+      names.push(name);
+    });
+    const currentName = String(form.clientName || '').trim();
+    if (currentName && !seen.has(currentName.toLowerCase())) {
+      names.push(currentName);
     }
     return names.sort((a, b) => a.localeCompare(b));
   }, [clients, form.clientName]);
@@ -102,11 +200,11 @@ export function Projects() {
         const allClients = [];
         const seen = new Set();
         let total = Infinity;
-        let page = 1;
+        let clientPage = 1;
 
         while (allClients.length < total) {
           const result = await listClients(
-            { page, pageSize: 1000, sortBy: 'client_name', sortOrder: 'asc' },
+            { page: clientPage, pageSize: 1000, sortBy: 'client_name', sortOrder: 'asc' },
             { signal: controller.signal }
           );
           if (!active) return;
@@ -125,7 +223,7 @@ export function Projects() {
           if (!result.items.length || !added) {
             throw new Error('The complete client list could not be loaded.');
           }
-          page += 1;
+          clientPage += 1;
         }
 
         if (active) setClients(allClients);
@@ -144,49 +242,44 @@ export function Projects() {
     };
   }, []);
 
-  const visibleProjects = useMemo(
-    () => (isLead && currentUser ? getSupervisorProjects(currentUser.id) : projects),
-    [isLead, currentUser, getSupervisorProjects, projects]
-  );
-
   const stats = useMemo(() => {
-    const active = visibleProjects.filter((p) => p.status === 'In Progress' || p.status === 'Planning').length;
-    const completed = visibleProjects.filter((p) => p.status === 'Completed').length;
-    const onHold = visibleProjects.filter((p) => p.status === 'On Hold').length;
-    return { total: visibleProjects.length, active, completed, onHold };
-  }, [visibleProjects]);
+    if (apiStats) {
+      return {
+        total: apiStats.total ?? totalCount,
+        active:
+          apiStats.active ??
+          rows.filter((p) => p.status === 'In Progress' || p.status === 'Planning').length,
+        completed:
+          apiStats.completed ?? rows.filter((p) => p.status === 'Completed').length,
+        onHold:
+          apiStats.onHold ??
+          apiStats.on_hold ??
+          rows.filter((p) => p.status === 'On Hold').length,
+      };
+    }
+    return {
+      total: totalCount,
+      active: rows.filter((p) => p.status === 'In Progress' || p.status === 'Planning').length,
+      completed: rows.filter((p) => p.status === 'Completed').length,
+      onHold: rows.filter((p) => p.status === 'On Hold').length,
+    };
+  }, [apiStats, rows, totalCount]);
 
-  const filteredProjects = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = visibleProjects.filter((p) => {
-      const matchesSearch =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q) ||
-        p.clientName.toLowerCase().includes(q);
-      const matchesStatus = !statusFilter || p.status === statusFilter;
-      const matchesPriority = !priorityFilter || p.priority === priorityFilter;
-      const matchesActive =
-        !activeFilter || (activeFilter === 'Active' ? p.isActive !== false : p.isActive === false);
-      return matchesSearch && matchesStatus && matchesPriority && matchesActive;
-    });
-
-    return [...list].sort((a, b) => {
-      const dir = sortConfig.direction === 'asc' ? 1 : -1;
-      return String(a[sortConfig.key] || '').localeCompare(String(b[sortConfig.key] || '')) * dir;
-    });
-  }, [visibleProjects, search, statusFilter, priorityFilter, activeFilter, sortConfig]);
-
-  const paginatedProjects = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredProjects.slice(start, start + pageSize);
-  }, [filteredProjects, page]);
+  // If the backend ignores pagination and returns all items, slice client-side safely
+  const displayedRows = useMemo(() => {
+    if (rows.length > pageSize) {
+      const start = (page - 1) * pageSize;
+      return rows.slice(start, start + pageSize);
+    }
+    return rows;
+  }, [rows, page, pageSize]);
 
   const handleSort = (key) => {
     setSortConfig((prev) => ({
       key,
       direction: prev.key === key && prev.direction === 'asc' ? 'desc' : 'asc',
     }));
+    setPage(1);
   };
 
   const openCreateModal = useCallback((bidRequest = null) => {
@@ -195,21 +288,25 @@ export function Projects() {
     setForm(
       bidRequest
         ? {
-            ...EMPTY_PROJECT,
-            name: bidRequest.prospect_name || '',
-            description:
-              bidRequest.scope || `Project created from awarded bid ${bidRequest.quotation_number}.`,
-            clientName: bidRequest.prospect_name || '',
-            budget:
-              bidRequest.currency === 'USD' ? String(bidRequest.amount || '').replace(/,/g, '') : '',
-            manHours:
-              String(bidRequest.units || '').toLowerCase() === 'man hours'
-                ? String(bidRequest.total_units || '')
-                : '',
-          }
+          ...EMPTY_PROJECT,
+          name: bidRequest.prospect_name || '',
+          description:
+            bidRequest.scope ||
+            `Project created from awarded bid ${bidRequest.quotation_number}.`,
+          clientName: bidRequest.prospect_name || '',
+          budget:
+            bidRequest.currency === 'USD'
+              ? String(bidRequest.amount || '').replace(/,/g, '')
+              : '',
+          manHours:
+            String(bidRequest.units || '').toLowerCase() === 'man hours'
+              ? String(bidRequest.total_units || '')
+              : '',
+        }
         : EMPTY_PROJECT
     );
     setErrors({});
+    setModalError('');
     setModalOpen(true);
   }, []);
 
@@ -221,30 +318,33 @@ export function Projects() {
   }, [location.key, location.pathname, location.state, navigate, openCreateModal]);
 
   const closeProjectModal = () => {
+    if (submitting) return;
     setModalOpen(false);
     setSourceBidRequest(null);
+    setModalError('');
   };
 
   const openEditModal = (proj) => {
     setEditingProj(proj);
     setSourceBidRequest(null);
     setForm({
-      name: proj.name,
-      description: proj.description,
-      clientName: proj.clientName,
-      startDate: proj.startDate,
-      endDate: proj.endDate,
-      priority: proj.priority,
-      status: proj.status,
-      budget: proj.budget ? String(proj.budget) : '',
+      name: proj.name || '',
+      description: proj.description || '',
+      clientName: proj.clientName || '',
+      startDate: proj.startDate || '',
+      endDate: proj.endDate || '',
+      priority: proj.priority || 'High',
+      status: proj.status || 'Planning',
+      budget: proj.budget === undefined || proj.budget === null ? '' : String(proj.budget),
       manHours: proj.manHours === undefined || proj.manHours === null ? '' : String(proj.manHours),
       isActive: proj.isActive !== false,
     });
     setErrors({});
+    setModalError('');
     setModalOpen(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
     if (!form.name.trim()) nextErrors.name = 'Project name is required.';
@@ -260,32 +360,92 @@ export function Projects() {
       return;
     }
 
-    if (editingProj) {
-      updateProject(editingProj.id, form, currentUser?.id);
-      toast.success(`Project "${form.name}" updated.`);
-    } else {
-      const created = addProject(
-        sourceBidRequest
-          ? {
-              ...form,
-              bidRequestId: sourceBidRequest.id,
-              bidQuotationNumber: sourceBidRequest.quotation_number,
-            }
-          : form,
-        currentUser?.id
-      );
-      toast.success(`Created project ${created.id} — ${created.name}.`);
+    setErrors({});
+    setModalError('');
+
+    const matchedClient = clients.find(
+      (c) => String(c.client_name || '').trim().toLowerCase() === form.clientName.trim().toLowerCase()
+    );
+
+    const payload = {
+      name: form.name.trim(),
+      description: form.description.trim(),
+      clientName: form.clientName.trim(),
+      ...(matchedClient?.id !== undefined ? { clientId: matchedClient.id } : {}),
+      startDate: form.startDate,
+      endDate: form.endDate,
+      priority: form.priority,
+      status: form.status,
+      budget: form.budget === '' ? null : Number(form.budget),
+      manHours: form.manHours === '' ? null : Number(form.manHours),
+      isActive: form.isActive !== false,
+      ...(sourceBidRequest
+        ? {
+          bidRequestId: sourceBidRequest.id,
+          bidQuotationNumber: sourceBidRequest.quotation_number,
+        }
+        : {}),
+    };
+
+    setSubmitting(true);
+    try {
+      if (editingProj) {
+        const updated = await updateProjectApi(editingProj.id, payload);
+        logActivity?.({
+          actorId: currentUser?.id,
+          category: 'project',
+          projectId: updated.id || editingProj.id,
+          title: `Updated project ${updated.name || payload.name}`,
+          description: `${updated.clientName || payload.clientName} • ${updated.status || payload.status}`,
+        });
+        toast.success(`Project "${updated.name || payload.name}" updated.`);
+      } else {
+        const created = await createProjectApi(payload);
+        logActivity?.({
+          actorId: currentUser?.id,
+          category: 'project',
+          projectId: created.id,
+          title: `Created project ${created.id || ''} — ${created.name || payload.name}`.trim(),
+          description: `${created.clientName || payload.clientName} • ${created.status || payload.status}`,
+        });
+        toast.success(
+          `Created project ${created.id ? `${created.id} — ` : ''}${created.name || payload.name}.`
+        );
+      }
+      setModalOpen(false);
+      setSourceBidRequest(null);
+      reloadProjects();
+    } catch (err) {
+      const msg = err?.message || 'Failed to save project.';
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
     }
-    setModalOpen(false);
-    setSourceBidRequest(null);
   };
 
-  const handleToggleConfirm = () => {
-    if (!confirmProj) return;
-    const nextLabel = confirmProj.isActive !== false ? 'Inactive' : 'Active';
-    toggleProjectActive(confirmProj.id, currentUser?.id);
-    toast.success(`Project "${confirmProj.name}" marked as ${nextLabel}.`);
-    setConfirmProj(null);
+  const handleToggleConfirm = async () => {
+    if (!confirmProj || toggling) return;
+    const nextIsActive = confirmProj.isActive === false;
+    const nextLabel = nextIsActive ? 'Active' : 'Inactive';
+    setToggling(true);
+    try {
+      await updateProjectStatusApi(confirmProj.id, nextIsActive);
+      logActivity?.({
+        actorId: currentUser?.id,
+        category: 'project',
+        projectId: confirmProj.id,
+        title: `Marked project ${confirmProj.name} as ${nextLabel}`,
+        description: `Project ID ${confirmProj.id} status updated.`,
+      });
+      toast.success(`Project "${confirmProj.name}" marked as ${nextLabel}.`);
+      setConfirmProj(null);
+      reloadProjects();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update project status.');
+    } finally {
+      setToggling(false);
+    }
   };
 
   const columns = [
@@ -305,10 +465,10 @@ export function Projects() {
           onClick={() => navigate(`/projects/${row.id}`)}
         >
           <div className="font-semibold truncate">{row.name}</div>
-          <div className="person-cell-sub flex items-center gap-2">
+          {/* <div className="person-cell-sub flex items-center gap-2">
             <StatusBadge status={row.priority} showDot={false} />
             {row.isActive === false && <StatusBadge status="Inactive" showDot={false} />}
-          </div>
+          </div> */}
         </div>
       ),
     },
@@ -325,38 +485,46 @@ export function Projects() {
       sortable: true,
       render: (row) => formatDate(row.endDate),
     },
-    {
-      key: 'supervisor',
-      label: 'Assigned Lead',
-      render: (row) => {
-        const sup = getProjectSupervisor(row.id);
-        if (!sup) return <span className="text-subtle" style={{ fontSize: 12 }}>Unassigned</span>;
-        return (
-          <div className="person-cell">
-            <Avatar name={sup.fullName} src={sup.profileImage} size="xs" />
-            <span style={{ fontSize: 13, fontWeight: 500 }}>{sup.fullName}</span>
-          </div>
-        );
-      },
-    },
-    {
-      key: 'teamSize',
-      label: 'Employees',
-      render: (row) => (
-        <span className="tabular-nums font-semibold">
-          {getProjectEmployees(row.id).length}
-        </span>
-      ),
-    },
-    {
-      key: 'progress',
-      label: 'Progress',
-      render: (row) => (
-        <div style={{ minWidth: 120 }}>
-          <ProgressBar value={getProjectProgress(row.id)} size="sm" />
-        </div>
-      ),
-    },
+    // {
+    //   key: 'supervisor',
+    //   label: 'Assigned Lead',
+    //   render: (row) => {
+    //     const sup = row.supervisor || getProjectSupervisor(row.id);
+    //     if (!sup) return <span className="text-subtle" style={{ fontSize: 12 }}>Unassigned</span>;
+    //     return (
+    //       <div className="person-cell">
+    //         <Avatar name={sup.fullName || sup.name} src={sup.profileImage} size="xs" />
+    //         <span style={{ fontSize: 13, fontWeight: 500 }}>{sup.fullName || sup.name}</span>
+    //       </div>
+    //     );
+    //   },
+    // },
+    // {
+    //   key: 'teamSize',
+    //   label: 'Employees',
+    //   render: (row) => {
+    //     const count =
+    //       typeof row.teamSize === 'number'
+    //         ? row.teamSize
+    //         : Array.isArray(row.teamMembers)
+    //           ? row.teamMembers.length
+    //           : getProjectEmployees(row.id).length;
+    //     return <span className="tabular-nums font-semibold">{count}</span>;
+    //   },
+    // },
+    // {
+    //   key: 'progress',
+    //   label: 'Progress',
+    //   render: (row) => {
+    //     const value =
+    //       typeof row.progress === 'number' ? row.progress : getProjectProgress(row.id);
+    //     return (
+    //       <div style={{ minWidth: 120 }}>
+    //         <ProgressBar value={value} size="sm" />
+    //       </div>
+    //     );
+    //   },
+    // },
     {
       key: 'status',
       label: 'Status',
@@ -412,14 +580,24 @@ export function Projects() {
             execution health.
           </p>
         </div>
-        {!isLead && (
-          <div className="page-header-actions">
-            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+        <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={reloadProjects}
+            disabled={loading}
+            title="Refresh projects"
+          >
+            <RefreshCw size={15} />
+            Refresh
+          </button>
+          {!isLead && (
+            <button type="button" className="btn btn-primary" onClick={() => openCreateModal()}>
               <Plus size={16} />
               Add Project
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <div className="grid-kpi-4">
@@ -465,30 +643,48 @@ export function Projects() {
                 setPage(1);
               }}
               options={['Active', 'Inactive']}
-              allLabel="All States"
+              allLabel="All Records"
             />
           </div>
           <span className="text-muted" style={{ fontSize: 12 }}>
-            {filteredProjects.length} project(s)
+            {totalCount} project(s)
           </span>
         </div>
 
-        <DataTable
-          columns={columns}
-          data={paginatedProjects}
-          sortConfig={sortConfig}
-          onSort={handleSort}
-          rowClassName={(r) => (r.isActive === false ? 'row-inactive' : '')}
-          emptyTitle="No projects found"
-          emptyDescription="Adjust filters or create a new project."
-        />
+        {apiError && (
+          <div className="info-banner danger" role="alert" style={{ margin: '14px 18px 0' }}>
+            <AlertCircle size={17} />
+            <span style={{ flex: 1 }}>{apiError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={reloadProjects}>
+              Retry
+            </button>
+          </div>
+        )}
 
-        <Pagination
-          currentPage={page}
-          totalItems={filteredProjects.length}
-          pageSize={pageSize}
-          onPageChange={setPage}
-        />
+        {loading ? (
+          <div style={{ padding: 20 }}>
+            <LoadingSkeleton rows={6} />
+          </div>
+        ) : (
+          <>
+            <DataTable
+              columns={columns}
+              data={displayedRows}
+              sortConfig={sortConfig}
+              onSort={handleSort}
+              rowClassName={(r) => (r.isActive === false ? 'row-inactive' : '')}
+              emptyTitle="No projects found"
+              emptyDescription="Adjust filters or create a new project."
+            />
+
+            <Pagination
+              currentPage={page}
+              totalItems={totalCount}
+              pageSize={pageSize}
+              onPageChange={setPage}
+            />
+          </>
+        )}
       </div>
 
       {/* Add / Edit Project Modal */}
@@ -504,16 +700,36 @@ export function Projects() {
         size="lg"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeProjectModal}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={closeProjectModal}
+              disabled={submitting}
+            >
               Cancel
             </button>
-            <button type="submit" form="project-form" className="btn btn-primary">
-              {editingProj ? 'Save Changes' : 'Create Project'}
+            <button
+              type="submit"
+              form="project-form"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
+              {submitting
+                ? 'Saving...'
+                : editingProj
+                  ? 'Save Changes'
+                  : 'Create Project'}
             </button>
           </>
         }
       >
         <form id="project-form" onSubmit={handleSubmit} className="form-grid">
+          {modalError && (
+            <div className="info-banner danger form-col-full" role="alert">
+              <AlertCircle size={16} />
+              <span>{modalError}</span>
+            </div>
+          )}
           <FormInput
             label="Project ID (Auto Generated)"
             name="projectId"
@@ -521,26 +737,19 @@ export function Projects() {
             readOnly
             disabled
           />
-          <FormInput
+          <SearchableSelect
             label="Client Name"
             name="clientName"
-            list="project-client-options"
             value={form.clientName}
             onChange={(e) => setForm({ ...form, clientName: e.target.value })}
-            placeholder={clientsLoading ? 'Loading clients...' : 'Type to search clients...'}
-            error={errors.clientName}
+            options={clientNames}
+            placeholder={clientsLoading ? 'Loading clients...' : 'Select a client'}
+            searchPlaceholder="Search clients..."
+            emptyText={clientsLoading ? 'Loading clients...' : 'No matching clients found'}
+            disabled={clientsLoading && clientNames.length === 0}
+            error={errors.clientName || clientsError}
             required
           />
-          <datalist id="project-client-options">
-            {clientNames.map((clientName) => (
-              <option key={clientName} value={clientName} />
-            ))}
-          </datalist>
-          {clientsError && (
-            <span className="form-error" role="alert">
-              {clientsError}
-            </span>
-          )}
           <FormInput
             label="Project Name"
             name="projectName"
@@ -602,18 +811,25 @@ export function Projects() {
 
       <ConfirmDialog
         isOpen={Boolean(confirmProj)}
-        onClose={() => setConfirmProj(null)}
+        onClose={() => {
+          if (!toggling) setConfirmProj(null);
+        }}
         onConfirm={handleToggleConfirm}
         tone={confirmProj?.isActive !== false ? 'danger' : 'success'}
         title={confirmProj?.isActive !== false ? 'Inactivate Project?' : 'Activate Project?'}
         message={
           confirmProj
-            ? `Mark "${confirmProj.name}" (${confirmProj.id}) as ${
-                confirmProj.isActive !== false ? 'Inactive' : 'Active'
-              }?`
+            ? `Mark "${confirmProj.name}" (${confirmProj.id}) as ${confirmProj.isActive !== false ? 'Inactive' : 'Active'
+            }?`
             : ''
         }
-        confirmLabel={confirmProj?.isActive !== false ? 'Inactivate' : 'Activate'}
+        confirmLabel={
+          toggling
+            ? 'Updating...'
+            : confirmProj?.isActive !== false
+              ? 'Inactivate'
+              : 'Activate'
+        }
       />
     </div>
   );

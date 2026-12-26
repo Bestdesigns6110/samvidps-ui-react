@@ -2,7 +2,7 @@ import { apiGet, apiPatch, apiPost, resolveApiUrl } from './apiClient';
 
 const BID_REQUESTS_BASE_PATH = '/api/bid-requests';
 
-function normalizeAwardedValue(val) {
+function normalizeYesNoValue(val) {
   if (val === true || val === 1 || val === '1') return 'yes';
   if (val === false || val === 0 || val === '0') return 'no';
   const raw = String(val ?? '').trim().toLowerCase();
@@ -36,7 +36,8 @@ export function normalizeBidRequest(item) {
     project_image: projectImage,
     project_image_url: projectImageUrl,
     project_image_name: projectImageName,
-    awarded: normalizeAwardedValue(item.awarded),
+    awarded: normalizeYesNoValue(item.awarded),
+    project_created: normalizeYesNoValue(item.project_created ?? item.projectCreated),
   };
 }
 

@@ -12,6 +12,8 @@ import { EmployeeDetails } from '../pages/Employees/EmployeeDetails';
 import { Hierarchy } from '../pages/Hierarchy/Hierarchy';
 import { Projects } from '../pages/Projects/Projects';
 import { ProjectDetails } from '../pages/Projects/ProjectDetails';
+import { Packages } from '../pages/Packages/Packages';
+import { Activities } from '../pages/Activities/Activities';
 import { Assignments } from '../pages/Assignments/Assignments';
 import { Tasks } from '../pages/Tasks/Tasks';
 import { MyTasks } from '../pages/MyTasks/MyTasks';
@@ -104,6 +106,22 @@ export function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['ceo', 'admin', 'lead', 'employee']}>
               <ProjectDetails />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/packages"
+          element={
+            <ProtectedRoute allowedRoles={['ceo', 'admin', 'lead']}>
+              <Packages />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/activities"
+          element={
+            <ProtectedRoute allowedRoles={['ceo', 'admin', 'lead']}>
+              <Activities />
             </ProtectedRoute>
           }
         />

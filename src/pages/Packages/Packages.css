@@ -1,0 +1,25 @@
+/* ==========================================================================
+   Packages Management Page Styles
+   ========================================================================== */
+
+.pkg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pkg-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.pkg-remarks-preview {
+  max-width: 340px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
