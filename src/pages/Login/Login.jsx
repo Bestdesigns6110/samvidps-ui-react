@@ -134,7 +134,7 @@ export function Login() {
                   <img src={tax} alt="SamvidTrax" className="login-inline-logo" />
                 </span>
               </h2>
-              <p>Enter your corporate Employee ID or email and password to access your portal.</p>
+              <p>Enter your corporate Employee ID and password to access your portal.</p>
             </div>
           </div>
 
