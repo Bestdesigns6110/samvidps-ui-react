@@ -133,6 +133,43 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
           icon: Briefcase,
           roles: ['ceo', 'admin', 'lead'],
         },
+
+        // {
+        //   to: '/hierarchy',
+        //   label: 'Org Hierarchy',
+        //   icon: Network,
+        //   roles: ['ceo', 'admin', 'lead'],
+        // },
+
+
+
+        {
+          to: '/assignments',
+          label: 'Project Assignment List',
+          icon: GitBranch,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/tasks',
+          label: 'Task Management List',
+          icon: CheckSquare,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/timesheet',
+          label: 'Timesheet',
+          icon: CalendarDays,
+          roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          to: '/leaves',
+          label: 'Leave Management',
+          icon: CalendarClock,
+          roles: ['ceo', 'admin', 'lead'],
+          badge: pendingLeaveBadge > 0 ? pendingLeaveBadge : null,
+        },
+
+
         {
           key: 'project-setup',
           label: 'Project Setup',
@@ -153,40 +190,8 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
             },
           ],
         },
-        // {
-        //   to: '/hierarchy',
-        //   label: 'Org Hierarchy',
-        //   icon: Network,
-        //   roles: ['ceo', 'admin', 'lead'],
-        // },
 
 
-
-        {
-          to: '/assignments',
-          label: 'Project Assignments',
-          icon: GitBranch,
-          roles: ['ceo', 'admin', 'lead'],
-        },
-        {
-          to: '/tasks',
-          label: 'Task Management',
-          icon: CheckSquare,
-          roles: ['ceo', 'admin', 'lead'],
-        },
-        {
-          to: '/timesheet',
-          label: 'Timesheet',
-          icon: CalendarDays,
-          roles: ['ceo', 'admin', 'lead'],
-        },
-        {
-          to: '/leaves',
-          label: 'Leave Management',
-          icon: CalendarClock,
-          roles: ['ceo', 'admin', 'lead'],
-          badge: pendingLeaveBadge > 0 ? pendingLeaveBadge : null,
-        },
       ],
     },
     // {
