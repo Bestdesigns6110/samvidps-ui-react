@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
@@ -11,8 +11,10 @@ import {
   CalendarClock,
   CalendarDays,
   CheckSquare,
+  ChevronDown,
   FileSpreadsheet,
   GitBranch,
+  Layers,
   LayoutDashboard,
   LogOut,
   Network,
@@ -43,6 +45,8 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
   const { currentUser, roleType, logout } = useAuth();
   const { leaves, notifications, getSupervisorTeamIds } = useData();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [openGroups, setOpenGroups] = useState({});
 
   const pendingLeaveBadge = React.useMemo(() => {
     if (!currentUser) return 0;
@@ -92,9 +96,10 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
   ];
 
   // CEO, Admin (HR), and Lead (Supervisor) navigation sections
+
   const managementSections = [
     {
-      label: 'Workspace',
+      // label: 'Workspace',
       items: [
         {
           to: '/dashboard',
@@ -116,10 +121,37 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
           roles: ['ceo'],
         },
         {
-          to: '/activities',
-          label: 'Activities',
-          icon: Activity,
+          to: '/bid-requests',
+          label: 'Bid Requests',
+          icon: FileSpreadsheet,
+          roles: ['ceo'],
+        },
+
+        {
+          to: '/projects',
+          label: 'Projects',
+          icon: Briefcase,
           roles: ['ceo', 'admin', 'lead'],
+        },
+        {
+          key: 'project-setup',
+          label: 'Project Setup',
+          icon: Layers,
+          roles: ['ceo', 'admin', 'lead'],
+          children: [
+            {
+              to: '/packages',
+              label: 'Packages',
+              icon: Package,
+              roles: ['ceo', 'admin', 'lead'],
+            },
+            {
+              to: '/activities',
+              label: 'Activities',
+              icon: Activity,
+              roles: ['ceo', 'admin', 'lead'],
+            },
+          ],
         },
         // {
         //   to: '/hierarchy',
@@ -128,24 +160,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
         //   roles: ['ceo', 'admin', 'lead'],
         // },
 
-        {
-          to: '/bid-requests',
-          label: 'Bid Requests',
-          icon: FileSpreadsheet,
-          roles: ['ceo'],
-        },
-        {
-          to: '/projects',
-          label: 'Projects',
-          icon: Briefcase,
-          roles: ['ceo', 'admin', 'lead'],
-        },
-        {
-          to: '/packages',
-          label: 'Packages',
-          icon: Package,
-          roles: ['ceo', 'admin', 'lead'],
-        },
+
 
         {
           to: '/assignments',
@@ -174,40 +189,73 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
         },
       ],
     },
-    {
-      label: 'Governance & Insights',
-      items: [
-        {
-          to: '/roles',
-          label: 'Roles & Permissions',
-          icon: ShieldCheck,
-          roles: ['ceo'],
-        },
-        {
-          to: '/notifications',
-          label: 'Notifications & Activity',
-          icon: Bell,
-          roles: ['ceo', 'admin', 'lead'],
-          badge: unreadNotifBadge > 0 ? unreadNotifBadge : null,
-        },
-        {
-          to: '/reports',
-          label: 'Reports & Analytics',
-          icon: BarChart3,
-          roles: ['ceo', 'admin', 'lead'],
-        },
-        {
-          to: '/settings',
-          label: 'Settings',
-          icon: Settings,
-          roles: ['ceo', 'admin', 'lead'],
-        },
-      ],
-    },
+    // {
+    //   label: 'Governance & Insights',
+    //   items: [
+    //     {
+    //       to: '/roles',
+    //       label: 'Roles & Permissions',
+    //       icon: ShieldCheck,
+    //       roles: ['ceo'],
+    //     },
+    //     {
+    //       to: '/notifications',
+    //       label: 'Notifications & Activity',
+    //       icon: Bell,
+    //       roles: ['ceo', 'admin', 'lead'],
+    //       badge: unreadNotifBadge > 0 ? unreadNotifBadge : null,
+    //     },
+    //     {
+    //       to: '/reports',
+    //       label: 'Reports & Analytics',
+    //       icon: BarChart3,
+    //       roles: ['ceo', 'admin', 'lead'],
+    //     },
+    //     {
+    //       to: '/settings',
+    //       label: 'Settings',
+    //       icon: Settings,
+    //       roles: ['ceo', 'admin', 'lead'],
+    //     },
+    //   ],
+    // },
   ];
 
   const navSections = roleType === 'employee' ? employeeSections : managementSections;
   const roleInfo = ROLE_META[roleType] || { label: roleType, designation: 'User' };
+
+  // Auto-open dropdown group containing the active route
+  useEffect(() => {
+    const activeGroupKeys = [];
+    navSections.forEach((section) => {
+      section.items.forEach((item) => {
+        if (Array.isArray(item.children)) {
+          const matches = item.children.some((child) =>
+            location.pathname.startsWith(child.to)
+          );
+          if (matches && item.key) activeGroupKeys.push(item.key);
+        }
+      });
+    });
+    if (activeGroupKeys.length > 0) {
+      setOpenGroups((prev) => {
+        const next = { ...prev };
+        activeGroupKeys.forEach((k) => {
+          next[k] = true;
+        });
+        return next;
+      });
+    }
+  }, [location.pathname]);
+
+  const toggleGroup = (key) => {
+    if (collapsed && onToggleCollapse) {
+      onToggleCollapse();
+      setOpenGroups((prev) => ({ ...prev, [key]: true }));
+      return;
+    }
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const handleLogout = () => {
     logout();
@@ -271,6 +319,60 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
               <div className="nav-section-label">{section.label}</div>
               {visibleItems.map((item) => {
                 const Icon = item.icon;
+                if (Array.isArray(item.children)) {
+                  const visibleChildren = item.children.filter(
+                    (child) => !child.roles || child.roles.includes(roleType)
+                  );
+                  if (visibleChildren.length === 0) return null;
+                  const isOpen = Boolean(openGroups[item.key]);
+                  const hasActiveChild = visibleChildren.some((child) =>
+                    location.pathname.startsWith(child.to)
+                  );
+                  return (
+                    <div key={item.key} className="nav-group">
+                      <button
+                        type="button"
+                        title={collapsed ? item.label : undefined}
+                        className={`nav-item nav-group-trigger ${hasActiveChild ? 'has-active' : ''}`}
+                        aria-expanded={isOpen}
+                        onClick={() => toggleGroup(item.key)}
+                      >
+                        <span className="nav-item-icon">
+                          <Icon size={18} strokeWidth={1.9} />
+                        </span>
+                        {!collapsed && <span className="nav-item-label">{item.label}</span>}
+                        {!collapsed && (
+                          <ChevronDown
+                            size={15}
+                            className={`nav-group-chevron ${isOpen ? 'open' : ''}`}
+                          />
+                        )}
+                      </button>
+                      {!collapsed && isOpen && (
+                        <div className="nav-submenu">
+                          {visibleChildren.map((child) => {
+                            const ChildIcon = child.icon;
+                            return (
+                              <NavLink
+                                key={child.to}
+                                to={child.to}
+                                onClick={onCloseMobile}
+                                className={({ isActive }) =>
+                                  `nav-subitem ${isActive ? 'active' : ''}`
+                                }
+                              >
+                                <span className="nav-subitem-icon">
+                                  <ChildIcon size={15} strokeWidth={1.9} />
+                                </span>
+                                <span className="nav-item-label">{child.label}</span>
+                              </NavLink>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
                 return (
                   <NavLink
                     key={item.to}

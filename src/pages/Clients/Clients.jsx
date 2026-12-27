@@ -457,7 +457,7 @@ export function Clients() {
                   ? 'Saving...'
                   : 'Creating...'
                 : editingClient
-                  ? 'Save Changes'
+                  ? 'Update Changes'
                   : 'Create Client'}
             </button>
           </>

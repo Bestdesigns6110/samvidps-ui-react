@@ -394,7 +394,7 @@ export function Activities() {
         title={editingAct ? `Edit Activity — ${editingAct.name}` : 'Add Activity'}
         subtitle={
           editingAct
-            ? 'Update the activity details and save changes.'
+            ? 'Update the activity details and Update Changes.'
             : 'Enter the activity name and optional description.'
         }
         size="md"
@@ -417,7 +417,7 @@ export function Activities() {
               {submitting
                 ? 'Saving...'
                 : editingAct
-                  ? 'Save Changes'
+                  ? 'Update Changes'
                   : 'Add Activity'}
             </button>
           </>

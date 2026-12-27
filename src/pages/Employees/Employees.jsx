@@ -365,12 +365,10 @@ export function Employees() {
         logActivity({
           actorId: currentUser?.id,
           category: 'employee',
-          title: `Registered employee ${created.fullName || payload.fullName}${
-            created.id ? ` (${created.id})` : ''
-          }`,
-          description: `${created.jobTitle || created.designation || 'Employee'} • ${
-            created.department || payload.department
-          }`,
+          title: `Registered employee ${created.fullName || payload.fullName}${created.id ? ` (${created.id})` : ''
+            }`,
+          description: `${created.jobTitle || created.designation || 'Employee'} • ${created.department || payload.department
+            }`,
         });
         toast.success(
           `Added ${created.fullName || payload.fullName}${created.id ? ` (${created.id})` : ''}.`
@@ -717,7 +715,7 @@ export function Employees() {
                   ? 'Saving...'
                   : 'Creating...'
                 : editingEmp
-                  ? 'Save Changes'
+                  ? 'Update Changes'
                   : 'Create Employee'}
             </button>
           </>

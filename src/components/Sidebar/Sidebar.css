@@ -268,6 +268,91 @@
   justify-content: center;
 }
 
+/* Dropdown Navigation Group */
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.nav-group-trigger {
+  width: 100%;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.nav-group-trigger.has-active {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nav-group-trigger.has-active .nav-item-icon {
+  color: #FFFFFF;
+}
+
+.nav-group-chevron {
+  color: #94A3B8;
+  flex-shrink: 0;
+  transition: transform var(--transition-fast), color var(--transition-fast);
+}
+
+.nav-group-chevron.open {
+  transform: rotate(180deg);
+  color: #FFFFFF;
+}
+
+.nav-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 20px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.nav-subitem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: #CBD5E1;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: all var(--transition-fast);
+}
+
+.nav-subitem:hover {
+  background: var(--color-navy-hover);
+  color: #FFFFFF;
+}
+
+.nav-subitem.active {
+  background: linear-gradient(90deg, rgba(196, 22, 28, 0.24) 0%, rgba(255, 255, 255, 0.08) 100%);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.nav-subitem-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #94A3B8;
+  flex-shrink: 0;
+}
+
+.nav-subitem:hover .nav-subitem-icon,
+.nav-subitem.active .nav-subitem-icon {
+  color: #FFFFFF;
+}
+
 /* Footer Role Card */
 .sidebar-footer {
   padding: 12px;

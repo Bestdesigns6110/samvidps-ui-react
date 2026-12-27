@@ -443,7 +443,7 @@ export function Roles() {
                   ? 'Saving...'
                   : 'Creating...'
                 : editingRole
-                  ? 'Save Changes'
+                  ? 'Update Changes'
                   : 'Create Role'}
             </button>
           </>

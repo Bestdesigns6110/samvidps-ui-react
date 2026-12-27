@@ -862,7 +862,7 @@ export function Projects() {
               {submitting
                 ? 'Saving...'
                 : editingProj
-                  ? 'Save Changes'
+                  ? 'Update Changes'
                   : 'Create Project'}
             </button>
           </>

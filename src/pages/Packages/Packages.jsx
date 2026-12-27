@@ -625,7 +625,7 @@ export function Packages() {
         title={editingPkg ? `Edit Package — ${editingPkg.name}` : 'Add Package'}
         subtitle={
           editingPkg
-            ? 'Update the package details and save changes.'
+            ? 'Update the package details and Update Changes.'
             : 'Select a project, enter the package name, and add optional remarks.'
         }
         size="md"
@@ -648,7 +648,7 @@ export function Packages() {
               {submitting
                 ? 'Saving...'
                 : editingPkg
-                  ? 'Save Changes'
+                  ? 'Update Changes'
                   : 'Add Package'}
             </button>
           </>

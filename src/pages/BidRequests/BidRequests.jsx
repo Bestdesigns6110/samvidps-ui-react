@@ -672,7 +672,7 @@ export function BidRequests() {
                   ? 'Saving...'
                   : 'Creating...'
                 : editingBid
-                  ? 'Save Changes'
+                  ? 'Update Changes'
                   : 'Create Bid Request'}
             </button>
           </>
