@@ -77,7 +77,7 @@ export function Login() {
     e.preventDefault();
     const identifier = resetId.trim();
     if (!identifier) {
-      setResetError('Enter your Employee ID or corporate email.');
+      setResetError('Enter your email.');
       return;
     }
     setResetError('');
@@ -228,7 +228,7 @@ export function Login() {
           }
         }}
         title="Reset your password"
-        subtitle="Enter your Employee ID to request a password reset."
+        subtitle="Enter your Work Email to request a password reset."
         size="sm"
         footer={
           <>
@@ -256,11 +256,11 @@ export function Login() {
       >
         <form id="forgot-form" onSubmit={handleForgotSubmit}>
           <FormInput
-            label="Employee ID or Work Email"
+            label="Work Email"
             name="resetId"
             value={resetId}
             onChange={(e) => setResetId(e.target.value)}
-            placeholder="e.g. EMP001 or name@samvidtrax.com"
+            placeholder="e.g. name@samvidtrax.com"
             error={resetError}
             required
           />
