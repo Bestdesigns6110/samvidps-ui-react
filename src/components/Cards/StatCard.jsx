@@ -38,7 +38,7 @@ export function StatCard({
         </div>
         {Icon && (
           <div className={`stat-card-icon ${tone}`}>
-            <Icon size={19} strokeWidth={2} />
+            <Icon size={16} strokeWidth={2} />
           </div>
         )}
       </div>
