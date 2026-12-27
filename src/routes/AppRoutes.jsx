@@ -12,6 +12,7 @@ import { EmployeeDetails } from '../pages/Employees/EmployeeDetails';
 import { Hierarchy } from '../pages/Hierarchy/Hierarchy';
 import { Projects } from '../pages/Projects/Projects';
 import { ProjectDetails } from '../pages/Projects/ProjectDetails';
+import { ProjectForm } from '../pages/Projects/ProjectForm';
 import { Packages } from '../pages/Packages/Packages';
 import { Activities } from '../pages/Activities/Activities';
 import { Assignments } from '../pages/Assignments/Assignments';
@@ -98,6 +99,22 @@ export function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['ceo', 'admin', 'lead']}>
               <Projects />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/projects/new"
+          element={
+            <ProtectedRoute allowedRoles={['ceo', 'admin']}>
+              <ProjectForm />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/projects/:id/edit"
+          element={
+            <ProtectedRoute allowedRoles={['ceo', 'admin']}>
+              <ProjectForm />
             </ProtectedRoute>
           }
         />

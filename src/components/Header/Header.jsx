@@ -101,8 +101,13 @@ export function Header({ onOpenMobile }) {
         const emp = employees.find((e) => e.id === part);
         items.push({ label: emp ? `${emp.fullName}` : part, to });
       } else if (parts[idx - 1] === 'projects') {
-        const proj = projects.find((p) => p.id === part);
-        items.push({ label: proj ? proj.name : part, to });
+        if (part === 'new') {
+          items.push({ label: 'New Project', to });
+        } else {
+          items.push({ label: part, to });
+        }
+      } else if (part === 'edit' && parts[idx - 2] === 'projects') {
+        items.push({ label: 'Edit Project', to });
       } else {
         items.push({ label: part, to });
       }

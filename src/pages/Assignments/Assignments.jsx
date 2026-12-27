@@ -1,16 +1,28 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Briefcase,
   GitBranch,
   Info,
   Plus,
   Power,
+  RefreshCw,
+  Search,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import {
+  createAssignmentApi,
+  listAssignments,
+  updateAssignmentStatusApi,
+} from '../../services/assignmentApi';
+import { listEmployees } from '../../services/employeeApi';
+import { listProjects } from '../../services/projectApi';
+import { listRoles } from '../../services/roleApi';
 import { formatDate, todayIso } from '../../utils/formatters';
 import { StatCard } from '../../components/Cards/StatCard';
 import { DataTable } from '../../components/Tables/DataTable';
@@ -19,6 +31,7 @@ import { FilterDropdown } from '../../components/Tables/FilterDropdown';
 import { Pagination } from '../../components/Tables/Pagination';
 import { StatusBadge } from '../../components/Common/StatusBadge';
 import { Avatar } from '../../components/Common/Avatar';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { Modal } from '../../components/Modals/Modal';
 import { ConfirmDialog } from '../../components/Modals/ConfirmDialog';
 import {
@@ -30,154 +43,338 @@ import './Assignments.css';
 
 export function Assignments() {
   const { currentUser, roleType } = useAuth();
-  const {
-    projects,
-    employees,
-    assignments,
-    addAssignment,
-    toggleAssignmentStatus,
-    getSupervisorProjects,
-  } = useData();
+  const { roles: cachedRoles, logActivity } = useData();
   const { toast } = useToast();
 
   const isManager = roleType === 'ceo' || roleType === 'admin';
   const [managerTab, setManagerTab] = useState('supervisor'); // supervisor | team-readonly
 
+  // Dynamic API data state
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [apiStats, setApiStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [projects, setProjects] = useState([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [employees, setEmployees] = useState([]);
+  const [roles, setRoles] = useState([]);
+
+  // Filters & pagination
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
+  // Modal & Confirm state
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmRow, setConfirmRow] = useState(null);
   const [errors, setErrors] = useState({});
+  const [modalError, setModalError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [toggling, setToggling] = useState(false);
 
   const [form, setForm] = useState({
     projectId: '',
     supervisorId: '',
-    employeeId: '',
+    supervisorIds: [],
+    employeeIds: [],
     assignmentDate: todayIso(),
     deadline: '',
     notes: '',
   });
+  const [assigneeSearch, setAssigneeSearch] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Load projects, active employees, and roles from backend APIs
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadLookups() {
+      setProjectsLoading(true);
+      try {
+        const [projRes, empRes, roleRes] = await Promise.all([
+          listProjects(
+            {
+              supervisorId: !isManager ? currentUser?.id : undefined,
+              page: 1,
+              pageSize: 1000,
+              sortBy: 'name',
+              sortOrder: 'asc',
+            },
+            { signal: controller.signal }
+          ).catch(() => ({ items: [] })),
+          listEmployees(
+            { status: 'Active', page: 1, pageSize: 1000, sortBy: 'fullName', sortOrder: 'asc' },
+            { signal: controller.signal }
+          ).catch(() => ({ items: [] })),
+          listRoles({ page: 1, pageSize: 1000 }, { signal: controller.signal }).catch(() => ({
+            items: cachedRoles,
+          })),
+        ]);
+        if (!active) return;
+        setProjects(projRes.items || []);
+        setEmployees(empRes.items || []);
+        setRoles(roleRes.items || cachedRoles || []);
+      } finally {
+        if (active) setProjectsLoading(false);
+      }
+    }
+
+    loadLookups();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isManager, currentUser?.id, cachedRoles, refreshKey]);
+
+  const activeTabType = isManager
+    ? managerTab === 'supervisor'
+      ? 'supervisor'
+      : 'employee'
+    : 'employee';
+
+  // Load assignments from backend API
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchAssignments() {
+      setLoading(true);
+      setApiError('');
+      try {
+        const result = await listAssignments(
+          {
+            type: activeTabType,
+            search: debouncedSearch,
+            projectId: projectFilter || undefined,
+            status: statusFilter || undefined,
+            supervisorId: !isManager ? currentUser?.id : undefined,
+            page,
+            pageSize,
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        setRows(result.items);
+        setTotalCount(result.total);
+        setApiStats(result.stats);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setApiError(err?.message || 'Failed to load project assignments from the server.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    fetchAssignments();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    activeTabType,
+    debouncedSearch,
+    projectFilter,
+    statusFilter,
+    isManager,
+    currentUser?.id,
+    page,
+    pageSize,
+    refreshKey,
+  ]);
+
+  const reloadAssignments = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  const roleMap = useMemo(() => {
+    const map = {};
+    (roles.length > 0 ? roles : cachedRoles || []).forEach((r) => {
+      if (r?.id) map[String(r.id)] = r;
+    });
+    return map;
+  }, [roles, cachedRoles]);
+
+  const projectMap = useMemo(() => {
+    const map = {};
+    projects.forEach((p) => {
+      if (p?.id !== undefined && p?.id !== '') map[String(p.id)] = p;
+      if (p?.projectCode) map[String(p.projectCode)] = p;
+    });
+    return map;
+  }, [projects]);
+
+  const employeeMap = useMemo(() => {
+    const map = {};
+    employees.forEach((e) => {
+      if (e?.id) map[String(e.id)] = e;
+    });
+    return map;
+  }, [employees]);
 
   const supervisors = useMemo(
-    () => employees.filter((e) => e.roleType === 'lead' && e.status === 'Active'),
-    [employees]
+    () =>
+      employees.filter((e) => {
+        if (e.status === 'Inactive') return false;
+        const roleObj = roleMap[String(e.roleId)];
+        const t = String(roleObj?.systemType || e.roleType || '').toLowerCase();
+        const n = String(roleObj?.name || '').trim().toLowerCase();
+        return t === 'lead' || n === 'lead';
+      }),
+    [employees, roleMap]
   );
 
   const assignableEmployees = useMemo(
-    () => employees.filter((e) => e.roleType === 'employee' && e.status === 'Active'),
-    [employees]
+    () =>
+      employees.filter((e) => {
+        if (e.status === 'Inactive') return false;
+        const roleObj = roleMap[String(e.roleId)];
+        const t = String(roleObj?.systemType || e.roleType || '').toLowerCase();
+        const n = String(roleObj?.name || '').trim().toLowerCase();
+        return t === 'employee' || n === 'employee';
+      }),
+    [employees, roleMap]
   );
 
-  const supervisorAllocatedProjects = useMemo(
-    () => (currentUser ? getSupervisorProjects(currentUser.id) : []),
-    [currentUser, getSupervisorProjects]
+  const activeProjects = useMemo(
+    () => projects.filter((p) => p.isActive !== false),
+    [projects]
   );
 
-  // Scoped rows respecting business rules strictly
-  const baseRows = useMemo(() => {
-    if (isManager) {
-      if (managerTab === 'supervisor') {
-        return assignments.filter((a) => a.type === 'supervisor');
-      }
-      return assignments.filter((a) => a.type === 'employee');
+  const stats = useMemo(() => {
+    const activeSupervisorRows = rows.filter((a) => a.type === 'supervisor' && a.status === 'Active').length;
+    const activeEmployeeRows = rows.filter((a) => a.type === 'employee' && a.status === 'Active').length;
+    return {
+      supervisorAllocations: apiStats?.supervisorAllocations ?? apiStats?.supervisor_allocations ?? activeSupervisorRows,
+      supervisorTotal: apiStats?.supervisorTotal ?? apiStats?.supervisor_total ?? (activeTabType === 'supervisor' ? totalCount : 0),
+      employeeAllocations: apiStats?.employeeAllocations ?? apiStats?.employee_allocations ?? activeEmployeeRows,
+      employeeTotal: apiStats?.employeeTotal ?? apiStats?.employee_total ?? (activeTabType === 'employee' ? totalCount : 0),
+    };
+  }, [apiStats, rows, totalCount, activeTabType]);
+
+  // Client-side fallback slicing if backend ignores pagination
+  const displayedRows = useMemo(() => {
+    if (rows.length > pageSize) {
+      const start = (page - 1) * pageSize;
+      return rows.slice(start, start + pageSize);
     }
-    // Supervisor only sees employee assignments for their own allocated projects
-    const allowedProjIds = new Set(supervisorAllocatedProjects.map((p) => p.id));
-    return assignments.filter(
-      (a) => a.type === 'employee' && allowedProjIds.has(a.projectId)
+    return rows;
+  }, [rows, page, pageSize]);
+
+  const isAssigningSupervisor = isManager && managerTab === 'supervisor';
+
+  const isLeadMember = useCallback(
+    (emp) => {
+      if (!emp) return false;
+      const roleObj = roleMap[String(emp.roleId)];
+      const t = String(roleObj?.systemType || emp.roleType || '').toLowerCase();
+      const n = String(roleObj?.name || '').trim().toLowerCase();
+      return t === 'lead' || n === 'lead';
+    },
+    [roleMap]
+  );
+
+  const allAssignableMembers = useMemo(
+    () =>
+      employees
+        .filter((e) => e && e.id && e.status !== 'Inactive')
+        .map((e) => {
+          const roleObj = roleMap[String(e.roleId)];
+          const lead = isLeadMember(e);
+          const roleLabel =
+            roleObj?.name || (lead ? 'Lead' : e.roleType ? String(e.roleType) : 'Employee');
+          return {
+            ...e,
+            _isLead: lead,
+            _roleLabel: roleLabel,
+          };
+        })
+        .sort((a, b) => {
+          if (a._isLead !== b._isLead) return a._isLead ? -1 : 1;
+          return String(a.fullName || a.id).localeCompare(String(b.fullName || b.id));
+        }),
+    [employees, roleMap, isLeadMember]
+  );
+
+  const currentPool = allAssignableMembers;
+  const selectedIds = form.employeeIds;
+
+  const filteredPool = useMemo(() => {
+    const q = assigneeSearch.trim().toLowerCase();
+    if (!q) return currentPool;
+    return currentPool.filter(
+      (p) =>
+        String(p.fullName || '').toLowerCase().includes(q) ||
+        String(p.id || '').toLowerCase().includes(q) ||
+        String(p._roleLabel || '').toLowerCase().includes(q) ||
+        String(p.department || '').toLowerCase().includes(q) ||
+        String(p.jobTitle || p.designation || '').toLowerCase().includes(q)
     );
-  }, [isManager, managerTab, assignments, supervisorAllocatedProjects]);
+  }, [currentPool, assigneeSearch]);
 
-  const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return baseRows.filter((row) => {
-      const proj = projects.find((p) => p.id === row.projectId);
-      const sup = employees.find((e) => e.id === row.supervisorId);
-      const emp = row.employeeId ? employees.find((e) => e.id === row.employeeId) : null;
-      const matchesSearch =
-        !q ||
-        row.projectId.toLowerCase().includes(q) ||
-        proj?.name?.toLowerCase().includes(q) ||
-        sup?.fullName?.toLowerCase().includes(q) ||
-        emp?.fullName?.toLowerCase().includes(q);
-      const matchesProject = !projectFilter || row.projectId === projectFilter;
-      const matchesStatus = !statusFilter || row.status === statusFilter;
-      return matchesSearch && matchesProject && matchesStatus;
+  const allFilteredPoolSelected =
+    filteredPool.length > 0 && filteredPool.every((p) => selectedIds.includes(String(p.id)));
+
+  const togglePoolId = (id) => {
+    const key = String(id);
+    setForm((prev) => {
+      const list = prev.employeeIds || [];
+      const exists = list.includes(key);
+      return {
+        ...prev,
+        employeeIds: exists ? list.filter((item) => item !== key) : [...list, key],
+      };
     });
-  }, [baseRows, projects, employees, search, projectFilter, statusFilter]);
+  };
 
-  const paginatedRows = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, page]);
+  const handleSelectAllFilteredPool = () => {
+    const ids = filteredPool.map((p) => String(p.id));
+    if (ids.length === 0) return;
+    setForm((prev) => ({
+      ...prev,
+      employeeIds: Array.from(new Set([...(prev.employeeIds || []), ...ids])),
+    }));
+  };
+
+  const handleClearPool = () => {
+    setForm((prev) => ({ ...prev, employeeIds: [] }));
+  };
 
   const openModal = () => {
     setErrors({});
-    if (isManager) {
-      const firstProj = projects.find((p) => p.isActive !== false);
-      setForm({
-        projectId: firstProj?.id || '',
-        supervisorId: supervisors[0]?.id || '',
-        employeeId: '',
-        assignmentDate: todayIso(),
-        deadline: firstProj?.endDate || '',
-        notes: '',
-      });
-    } else {
-      const firstProj = supervisorAllocatedProjects[0];
-      setForm({
-        projectId: firstProj?.id || '',
-        supervisorId: currentUser?.id || '',
-        employeeId: assignableEmployees[0]?.id || '',
-        assignmentDate: todayIso(),
-        deadline: firstProj?.endDate || '',
-        notes: '',
-      });
-    }
+    setModalError('');
+    setAssigneeSearch('');
+    const pool = isManager ? activeProjects : projects;
+    const firstProj = pool[0];
+    setForm({
+      projectId: firstProj ? String(firstProj.id) : '',
+      supervisorId: currentUser?.id ? String(currentUser.id) : '',
+      supervisorIds: [],
+      employeeIds: [],
+      assignmentDate: todayIso(),
+      deadline: firstProj?.endDate || '',
+      notes: '',
+    });
     setModalOpen(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
     if (!form.projectId) nextErrors.projectId = 'Select a project.';
-
-    if (isManager) {
-      if (!form.supervisorId) nextErrors.supervisorId = 'Select a supervisor.';
-      if (!form.deadline) nextErrors.deadline = 'Project deadline is required.';
-      const exists = assignments.some(
-        (a) =>
-          a.type === 'supervisor' &&
-          a.projectId === form.projectId &&
-          a.supervisorId === form.supervisorId &&
-          a.status === 'Active'
-      );
-      if (exists) {
-        nextErrors.supervisorId = 'This supervisor is already actively assigned to this project.';
-      }
-    } else {
-      // Guardrail: supervisor can only assign their own allocated projects
-      const allowedIds = new Set(supervisorAllocatedProjects.map((p) => p.id));
-      if (!allowedIds.has(form.projectId)) {
-        nextErrors.projectId = 'You can only assign projects allocated to you.';
-      }
-      if (!form.employeeId) nextErrors.employeeId = 'Select an employee.';
-      const exists = assignments.some(
-        (a) =>
-          a.type === 'employee' &&
-          a.projectId === form.projectId &&
-          a.employeeId === form.employeeId &&
-          a.status === 'Active'
-      );
-      if (exists) {
-        nextErrors.employeeId = 'This employee is already actively assigned to this project.';
-      }
+    if (form.employeeIds.length === 0) {
+      nextErrors.employeeIds = 'Select at least one employee.';
     }
-
     if (!form.assignmentDate) nextErrors.assignmentDate = 'Assignment date is required.';
 
     if (Object.keys(nextErrors).length > 0) {
@@ -185,45 +382,98 @@ export function Assignments() {
       return;
     }
 
-    if (isManager) {
-      addAssignment(
-        {
-          type: 'supervisor',
-          projectId: form.projectId,
-          supervisorId: form.supervisorId,
-          employeeId: null,
-          assignmentDate: form.assignmentDate,
-          deadline: form.deadline,
-          notes: form.notes.trim(),
-        },
-        currentUser?.id
-      );
-      toast.success(`Assigned project ${form.projectId} to supervisor.`);
-    } else {
-      addAssignment(
-        {
-          type: 'employee',
-          projectId: form.projectId,
-          supervisorId: currentUser?.id,
-          employeeId: form.employeeId,
-          assignmentDate: form.assignmentDate,
-          deadline: form.deadline,
-          notes: form.notes.trim(),
-        },
-        currentUser?.id
-      );
-      toast.success(`Assigned employee to project ${form.projectId}.`);
-    }
+    setErrors({});
+    setModalError('');
 
-    setModalOpen(false);
+    setSubmitting(true);
+    let createdCount = 0;
+    const failedItems = [];
+
+    try {
+      for (const targetId of form.employeeIds) {
+        const person = employeeMap[String(targetId)];
+        const memberIsLead = isLeadMember(person);
+        const payload = memberIsLead
+          ? {
+              type: 'supervisor',
+              projectId: form.projectId,
+              supervisorId: targetId,
+              employeeId: null,
+              assignmentDate: form.assignmentDate,
+              deadline: form.deadline || null,
+              notes: form.notes.trim() || null,
+            }
+          : {
+              type: 'employee',
+              projectId: form.projectId,
+              supervisorId: form.supervisorId || currentUser?.id,
+              employeeId: targetId,
+              assignmentDate: form.assignmentDate,
+              deadline: form.deadline || null,
+              notes: form.notes.trim() || null,
+            };
+        try {
+          await createAssignmentApi(payload);
+          createdCount += 1;
+        } catch (itemErr) {
+          const personName = person?.fullName || targetId;
+          failedItems.push(`${personName} (${itemErr?.message || 'failed'})`);
+        }
+      }
+
+      if (createdCount > 0) {
+        logActivity?.({
+          actorId: currentUser?.id,
+          category: 'assignment',
+          projectId: form.projectId,
+          title: `Assigned ${createdCount} member(s) to project ${form.projectId}`,
+          description: form.notes.trim() || 'Project assignment(s) created.',
+        });
+        reloadAssignments();
+      }
+
+      if (failedItems.length > 0 && createdCount === 0) {
+        const msg = `Failed to assign: ${failedItems.join('; ')}`;
+        setModalError(msg);
+        toast.error(msg);
+        return;
+      }
+
+      if (failedItems.length > 0) {
+        toast.warning(
+          `Assigned ${createdCount} member(s), but failed for: ${failedItems.join('; ')}.`
+        );
+      } else {
+        toast.success(`Assigned ${createdCount} member(s) to project.`);
+      }
+
+      setModalOpen(false);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleToggleConfirm = () => {
-    if (!confirmRow) return;
+  const handleToggleConfirm = async () => {
+    if (!confirmRow || toggling) return;
     const nextStatus = confirmRow.status === 'Inactive' ? 'Active' : 'Inactive';
-    toggleAssignmentStatus(confirmRow.id, currentUser?.id);
-    toast.success(`Assignment ${confirmRow.id} marked as ${nextStatus}.`);
-    setConfirmRow(null);
+    setToggling(true);
+    try {
+      await updateAssignmentStatusApi(confirmRow.id, nextStatus);
+      logActivity?.({
+        actorId: currentUser?.id,
+        category: 'assignment',
+        projectId: confirmRow.projectId,
+        title: `Marked assignment ${confirmRow.id} as ${nextStatus}`,
+        description: `Project ${confirmRow.projectCode || confirmRow.projectId} allocation updated.`,
+      });
+      toast.success(`Assignment ${confirmRow.id} marked as ${nextStatus}.`);
+      setConfirmRow(null);
+      reloadAssignments();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update assignment status.');
+    } finally {
+      setToggling(false);
+    }
   };
 
   const columns = [
@@ -231,10 +481,10 @@ export function Assignments() {
       key: 'projectName',
       label: 'Project Name',
       render: (row) => {
-        const proj = projects.find((p) => p.id === row.projectId);
+        const proj = projectMap[String(row.projectId)];
         return (
           <div>
-            <div className="font-semibold">{proj?.name || row.projectId}</div>
+            <div className="font-semibold">{row.projectName || proj?.name || row.projectId}</div>
             {row.notes && <div className="assignment-notes truncate">{row.notes}</div>}
           </div>
         );
@@ -243,23 +493,30 @@ export function Assignments() {
     {
       key: 'projectId',
       label: 'Project ID',
-      render: (row) => <span className="mono-id">{row.projectId}</span>,
+      render: (row) => {
+        const proj = projectMap[String(row.projectId)];
+        return <span className="mono-id">{row.projectCode || proj?.projectCode || row.projectId}</span>;
+      },
     },
     {
       key: 'supervisor',
-      label: 'Supervisor',
+      label: 'Lead (Supervisor)',
       render: (row) => {
-        const sup = employees.find((e) => e.id === row.supervisorId);
-        return sup ? (
+        const sup = employeeMap[String(row.supervisorId)];
+        const name = row.supervisorName || sup?.fullName;
+        if (!name && !row.supervisorId) return '—';
+        return (
           <div className="person-cell">
-            <Avatar name={sup.fullName} src={sup.profileImage} size="xs" />
+            <Avatar
+              name={name || row.supervisorId}
+              src={row.supervisorImage || sup?.profileImage}
+              size="xs"
+            />
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{sup.fullName}</div>
-              <div className="person-cell-sub">{sup.id}</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{name || row.supervisorId}</div>
+              <div className="person-cell-sub">{row.supervisorId}</div>
             </div>
           </div>
-        ) : (
-          '—'
         );
       },
     },
@@ -270,17 +527,20 @@ export function Assignments() {
         if (!row.employeeId) {
           return <StatusBadge status="Supervisor Lead" tone="navy" showDot={false} />;
         }
-        const emp = employees.find((e) => e.id === row.employeeId);
-        return emp ? (
+        const emp = employeeMap[String(row.employeeId)];
+        const name = row.employeeName || emp?.fullName;
+        return (
           <div className="person-cell">
-            <Avatar name={emp.fullName} src={emp.profileImage} size="xs" />
+            <Avatar
+              name={name || row.employeeId}
+              src={row.employeeImage || emp?.profileImage}
+              size="xs"
+            />
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{emp.fullName}</div>
-              <div className="person-cell-sub">{emp.id}</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{name || row.employeeId}</div>
+              <div className="person-cell-sub">{row.employeeId}</div>
             </div>
           </div>
-        ) : (
-          row.employeeId
         );
       },
     },
@@ -299,9 +559,7 @@ export function Assignments() {
       label: 'Actions',
       align: 'right',
       render: (row) => {
-        const canModify =
-          (isManager && row.type === 'supervisor') ||
-          (!isManager && row.type === 'employee');
+        const canModify = isManager || row.type === 'employee';
         if (!canModify) {
           return <span className="text-subtle" style={{ fontSize: 11.5 }}>View only</span>;
         }
@@ -321,7 +579,7 @@ export function Assignments() {
     },
   ];
 
-  const availableFilterProjects = isManager ? projects : supervisorAllocatedProjects;
+  const availableFilterProjects = isManager ? projects : projects;
 
   return (
     <div className="flex-col gap-5 animate-fade">
@@ -330,19 +588,28 @@ export function Assignments() {
           <h1 className="page-title">Project Assignments</h1>
           <p className="page-subtitle">
             {isManager
-              ? 'Assign company projects to Supervisors and monitor enterprise delivery ownership.'
+              ? 'Assign company projects to Leads (Supervisors) and monitor enterprise delivery ownership.'
               : 'Allocate your assigned projects to team contributors. Only allocated projects are selectable.'}
           </p>
         </div>
         <div className="page-header-actions">
           <button
             type="button"
+            className="btn btn-secondary"
+            onClick={reloadAssignments}
+            disabled={loading}
+          >
+            <RefreshCw size={15} />
+            Refresh
+          </button>
+          <button
+            type="button"
             className="btn btn-primary"
             onClick={openModal}
-            disabled={!isManager && supervisorAllocatedProjects.length === 0}
+            disabled={!isManager && !projectsLoading && projects.length === 0}
           >
             <Plus size={16} />
-            {isManager ? 'Assign Project to Lead' : 'Assign Project to Employee'}
+            Assign Project
           </button>
         </div>
       </div>
@@ -353,8 +620,8 @@ export function Assignments() {
         <div>
           <strong>Role Governance:</strong>{' '}
           {isManager
-            ? 'Managers assign projects exclusively to Supervisors. Supervisors handle individual Employee allocations for their own projects.'
-            : `You currently oversee ${supervisorAllocatedProjects.length} allocated project(s). Unallocated projects are strictly hidden.`}
+            ? 'You can assign projects to both Leads (Supervisors) and Employees across all active projects.'
+            : `You currently oversee ${projects.length} allocated project(s). Unallocated projects are strictly hidden.`}
         </div>
       </div>
 
@@ -362,28 +629,20 @@ export function Assignments() {
       <div className="grid-kpi-3">
         <StatCard
           label={isManager ? 'Supervisor Allocations' : 'My Allocated Projects'}
-          value={
-            isManager
-              ? assignments.filter((a) => a.type === 'supervisor' && a.status === 'Active').length
-              : supervisorAllocatedProjects.length
-          }
+          value={isManager ? stats.supervisorAllocations : projects.length}
           icon={Briefcase}
           tone="blue"
           hint="Active ownership records"
         />
         <StatCard
           label="Team Assignments"
-          value={
-            isManager
-              ? assignments.filter((a) => a.type === 'employee' && a.status === 'Active').length
-              : baseRows.filter((a) => a.status === 'Active').length
-          }
+          value={stats.employeeAllocations}
           icon={Users}
           tone="green"
           hint="Active employee allocations"
         />
         <StatCard
-          label={isManager ? 'Active Supervisors' : 'Available Employees'}
+          label={isManager ? 'Active Leads' : 'Available Employees'}
           value={isManager ? supervisors.length : assignableEmployees.length}
           icon={GitBranch}
           tone="purple"
@@ -404,9 +663,7 @@ export function Assignments() {
               }}
             >
               Supervisor Allocations
-              <span className="tab-count">
-                {assignments.filter((a) => a.type === 'supervisor').length}
-              </span>
+              <span className="tab-count">{stats.supervisorTotal}</span>
             </button>
             <button
               type="button"
@@ -416,15 +673,13 @@ export function Assignments() {
                 setPage(1);
               }}
             >
-              Employee Allocations (Read-only)
-              <span className="tab-count">
-                {assignments.filter((a) => a.type === 'employee').length}
-              </span>
+              Employee Allocations
+              <span className="tab-count">{stats.employeeTotal}</span>
             </button>
           </div>
           {managerTab === 'team-readonly' && (
             <span className="flex items-center gap-1 text-muted" style={{ fontSize: 12 }}>
-              <Info size={14} /> Managed by Supervisors
+              <Info size={14} /> Manage employee allocations directly
             </span>
           )}
         </div>
@@ -440,7 +695,7 @@ export function Assignments() {
                 setSearch(val);
                 setPage(1);
               }}
-              placeholder="Search project, supervisor, employee..."
+              placeholder="Search project, lead, employee..."
             />
             <FilterDropdown
               value={projectFilter}
@@ -448,7 +703,10 @@ export function Assignments() {
                 setProjectFilter(val);
                 setPage(1);
               }}
-              options={availableFilterProjects.map((p) => ({ value: p.id, label: `${p.id} — ${p.name}` }))}
+              options={availableFilterProjects.map((p) => ({
+                value: String(p.id),
+                label: `${p.projectCode || p.id} — ${p.name}`,
+              }))}
               allLabel="All Projects"
             />
             <FilterDropdown
@@ -462,104 +720,220 @@ export function Assignments() {
             />
           </div>
           <span className="text-muted" style={{ fontSize: 12 }}>
-            {filteredRows.length} allocation(s)
+            {totalCount} allocation(s)
           </span>
         </div>
 
-        <DataTable
-          columns={columns}
-          data={paginatedRows}
-          rowClassName={(r) => (r.status === 'Inactive' ? 'row-inactive' : '')}
-          emptyTitle="No assignments found"
-          emptyDescription="Create a new project assignment using the action button above."
-        />
+        {apiError && (
+          <div className="info-banner danger" role="alert" style={{ margin: '14px 18px 0' }}>
+            <AlertCircle size={17} />
+            <span style={{ flex: 1 }}>{apiError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={reloadAssignments}>
+              Retry
+            </button>
+          </div>
+        )}
 
-        <Pagination
-          currentPage={page}
-          totalItems={filteredRows.length}
-          pageSize={pageSize}
-          onPageChange={setPage}
-        />
+        {loading ? (
+          <div style={{ padding: 20 }}>
+            <LoadingSkeleton variant="table" count={pageSize} />
+          </div>
+        ) : (
+          <>
+            <DataTable
+              columns={columns}
+              data={displayedRows}
+              rowClassName={(r) => (r.status === 'Inactive' ? 'row-inactive' : '')}
+              emptyTitle="No assignments found"
+              emptyDescription="Create a new project assignment using the action button above."
+            />
+
+            <Pagination
+              currentPage={page}
+              totalItems={totalCount}
+              pageSize={pageSize}
+              onPageChange={setPage}
+            />
+          </>
+        )}
       </div>
 
       {/* Create Assignment Modal */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={isManager ? 'Assign Project to Supervisor' : 'Assign Project to Employee'}
-        subtitle={
-          isManager
-            ? 'Grant project delivery leadership to an active supervisor.'
-            : 'Allocate one of your assigned projects to an active employee.'
-        }
+        onClose={() => {
+          if (!submitting) {
+            setModalOpen(false);
+            setModalError('');
+          }
+        }}
+        title="Assign Project"
+        subtitle="Select a project and choose any employees (Leads or Employees) to assign."
         size="md"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setModalOpen(false);
+                setModalError('');
+              }}
+              disabled={submitting}
+            >
               Cancel
             </button>
-            <button type="submit" form="assignment-form" className="btn btn-primary">
-              Confirm Assignment
+            <button
+              type="submit"
+              form="assignment-form"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? 'Assigning...' : 'Confirm Assignment'}
             </button>
           </>
         }
       >
         <form id="assignment-form" onSubmit={handleSubmit} className="form-grid">
+          {modalError && (
+            <div className="info-banner danger form-col-full" role="alert">
+              <AlertCircle size={16} />
+              <span>{modalError}</span>
+            </div>
+          )}
+
           <FormSelect
             label={isManager ? 'Select Project' : 'Select Assigned Project'}
             name="projectId"
             value={form.projectId}
             onChange={(e) => {
-              const selectedProj = projects.find((p) => p.id === e.target.value);
+              const selectedProj = projectMap[String(e.target.value)];
               setForm((prev) => ({
                 ...prev,
                 projectId: e.target.value,
                 deadline: selectedProj?.endDate || prev.deadline,
               }));
             }}
-            placeholder="Choose a project..."
-            options={(isManager ? projects.filter((p) => p.isActive !== false) : supervisorAllocatedProjects).map(
-              (p) => ({
-                value: p.id,
-                label: `${p.id} — ${p.name}`,
-              })
-            )}
+            placeholder={projectsLoading ? 'Loading projects...' : 'Choose a project...'}
+            options={(isManager ? activeProjects : projects).map((p) => ({
+              value: String(p.id),
+              label: `${p.projectCode || p.id} — ${p.name}`,
+            }))}
             error={errors.projectId}
             required
             fullWidth
           />
 
-          {isManager ? (
-            <FormSelect
-              label="Select Supervisor"
-              name="supervisorId"
-              value={form.supervisorId}
-              onChange={(e) => setForm({ ...form, supervisorId: e.target.value })}
-              placeholder="Choose a supervisor..."
-              options={supervisors.map((s) => ({
-                value: s.id,
-                label: `${s.fullName} (${s.id} • ${s.department})`,
-              }))}
-              error={errors.supervisorId}
-              required
-              fullWidth
-            />
-          ) : (
-            <FormSelect
-              label="Select Employee"
-              name="employeeId"
-              value={form.employeeId}
-              onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
-              placeholder="Choose an employee..."
-              options={assignableEmployees.map((emp) => ({
-                value: emp.id,
-                label: `${emp.fullName} (${emp.id} • ${emp.designation})`,
-              }))}
-              error={errors.employeeId}
-              required
-              fullWidth
-            />
-          )}
+          <div className="form-group form-col-full">
+            <div className="asn-select-header">
+              <label className="form-label" htmlFor="asn-assignee-search">
+                Select Employees (All Roles)
+                <span className="form-required">*</span>
+                {selectedIds.length > 0 && (
+                  <span className="asn-select-count">{selectedIds.length} selected</span>
+                )}
+              </label>
+              <div className="asn-select-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleSelectAllFilteredPool}
+                  disabled={filteredPool.length === 0 || allFilteredPoolSelected}
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleClearPool}
+                  disabled={selectedIds.length === 0}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            {selectedIds.length > 0 && (
+              <div className="asn-chips">
+                {selectedIds.map((id) => {
+                  const person = employeeMap[String(id)];
+                  const label = person?.fullName || id;
+                  return (
+                    <span key={id} className="asn-chip">
+                      <span>{label}</span>
+                      <button
+                        type="button"
+                        className="asn-chip-remove"
+                        onClick={() => togglePoolId(id)}
+                        aria-label={`Remove ${label}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="asn-box">
+              <div className="asn-search">
+                <Search size={14} className="text-muted" aria-hidden="true" />
+                <input
+                  id="asn-assignee-search"
+                  type="text"
+                  className="asn-search-input"
+                  value={assigneeSearch}
+                  onChange={(e) => setAssigneeSearch(e.target.value)}
+                  placeholder="Search any employee by name, ID, role, department..."
+                />
+                {assigneeSearch && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon-sm"
+                    onClick={() => setAssigneeSearch('')}
+                    aria-label="Clear search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="asn-list" role="group" aria-label="Assignable members list">
+                {filteredPool.length === 0 ? (
+                  <div className="asn-empty">No matching employees found.</div>
+                ) : (
+                  filteredPool.map((person) => {
+                    const idStr = String(person.id);
+                    const checked = selectedIds.includes(idStr);
+                    const meta = [idStr, person.jobTitle || person.designation || person.department]
+                      .filter(Boolean)
+                      .join(' • ');
+                    return (
+                      <label key={idStr} className={`asn-option ${checked ? 'checked' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePoolId(idStr)}
+                        />
+                        <Avatar name={person.fullName || idStr} src={person.profileImage} size="xs" />
+                        <span className="asn-option-body">
+                          <span className="asn-option-name">{person.fullName || idStr}</span>
+                          <span className="asn-option-meta">{meta}</span>
+                        </span>
+                        <StatusBadge
+                          status={person._roleLabel}
+                          tone={person._isLead ? 'purple' : 'info'}
+                          showDot={false}
+                        />
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {errors.employeeIds && <span className="form-error">{errors.employeeIds}</span>}
+          </div>
 
           <DatePicker
             label="Assignment Date"
@@ -570,7 +944,7 @@ export function Assignments() {
             required
           />
 
-          {isManager && (
+          {isAssigningSupervisor && (
             <DatePicker
               label="Project Deadline"
               name="deadline"
@@ -594,11 +968,14 @@ export function Assignments() {
 
       <ConfirmDialog
         isOpen={Boolean(confirmRow)}
-        onClose={() => setConfirmRow(null)}
+        onClose={() => {
+          if (!toggling) setConfirmRow(null);
+        }}
         onConfirm={handleToggleConfirm}
+        loading={toggling}
         tone={confirmRow?.status === 'Inactive' ? 'success' : 'danger'}
         title={confirmRow?.status === 'Inactive' ? 'Reactivate Assignment?' : 'Deactivate Assignment?'}
-        message={`Toggle assignment ${confirmRow?.id} (${confirmRow?.projectId}) to ${
+        message={`Toggle assignment ${confirmRow?.id} (${confirmRow?.projectCode || confirmRow?.projectId}) to ${
           confirmRow?.status === 'Inactive' ? 'Active' : 'Inactive'
         }?`}
         confirmLabel={confirmRow?.status === 'Inactive' ? 'Reactivate' : 'Deactivate'}

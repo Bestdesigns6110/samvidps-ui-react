@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   CheckSquare,
   DollarSign,
+  Edit3,
   FileText,
   Search,
   UserPlus,
@@ -394,11 +395,23 @@ export function ProjectDetails() {
             )}
           </div>
         </div>
-        <div style={{ minWidth: 200 }}>
-          <span className="meta-label" style={{ display: 'block', marginBottom: 6 }}>
-            Overall Progress
-          </span>
-          <ProgressBar value={progress} size="lg" />
+        <div className="flex-col gap-3" style={{ minWidth: 200, alignItems: 'flex-end' }}>
+          {(roleType === 'ceo' || roleType === 'admin') && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => navigate(`/projects/${project.projectCode || project.id}/edit`)}
+            >
+              <Edit3 size={14} />
+              Edit Project
+            </button>
+          )}
+          <div style={{ width: '100%' }}>
+            <span className="meta-label" style={{ display: 'block', marginBottom: 6 }}>
+              Overall Progress
+            </span>
+            <ProgressBar value={progress} size="lg" />
+          </div>
         </div>
       </div>
 
