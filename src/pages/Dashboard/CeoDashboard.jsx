@@ -176,10 +176,7 @@ export function CeoDashboard() {
           </p>
         </div>
         <div className="page-header-actions">
-          <button type="button" className="btn btn-secondary" onClick={() => navigate('/hierarchy')}>
-            <Network size={16} />
-            Org Hierarchy
-          </button>
+
           <button type="button" className="btn btn-primary" onClick={() => navigate('/projects')}>
             <Briefcase size={16} />
             View Projects

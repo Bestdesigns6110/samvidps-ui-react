@@ -8,13 +8,16 @@ import {
   HelpCircle,
   LogOut,
   Menu,
+  Moon,
   Search,
   Settings,
   ShieldCheck,
+  Sun,
   User,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
+import { useTheme } from '../../context/ThemeContext';
 import { formatRelativeTime } from '../../utils/formatters';
 import { Avatar } from '../Common/Avatar';
 import { Modal } from '../Modals/Modal';
@@ -42,6 +45,7 @@ const ROUTE_LABELS = {
 
 export function Header({ onOpenMobile }) {
   const { currentUser, roleType, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const {
     employees,
     projects,
@@ -316,7 +320,7 @@ export function Header({ onOpenMobile }) {
                     </button>
                   ))
                 )}
-                <div style={{ padding: '10px 14px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                <div style={{ padding: '10px 14px', borderTop: '1px solid var(--color-border)', background: 'var(--color-bg)' }}>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm w-full"
@@ -389,7 +393,7 @@ export function Header({ onOpenMobile }) {
                     ))
                   )}
                 </div>
-                <div style={{ padding: '10px 14px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                <div style={{ padding: '10px 14px', borderTop: '1px solid var(--color-border)', background: 'var(--color-bg)' }}>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm w-full"
@@ -404,6 +408,17 @@ export function Header({ onOpenMobile }) {
               </div>
             )}
           </div>
+
+          {/* Theme Toggle (Light / Dark) */}
+          <button
+            type="button"
+            className="header-icon-btn"
+            onClick={toggleTheme}
+            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            {isDark ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
 
           {/* Help & Support */}
           <button
@@ -445,10 +460,10 @@ export function Header({ onOpenMobile }) {
             {profileOpen && (
               <div className="header-popover narrow">
                 <div className="profile-menu-head">
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#111827' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-text)' }}>
                     {currentUser?.fullName}
                   </div>
-                  <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--color-text-secondary)', marginTop: 2 }}>
                     {currentUser?.id} • {currentUser?.email}
                   </div>
                 </div>
@@ -496,7 +511,7 @@ export function Header({ onOpenMobile }) {
                     Sign Out
                   </button>
                 </div>
-                <div style={{ padding: '10px 14px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                <div style={{ padding: '10px 14px', borderTop: '1px solid var(--color-border)', background: 'var(--color-bg)' }}>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm w-full"

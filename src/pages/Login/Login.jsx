@@ -6,10 +6,13 @@ import {
   EyeOff,
   Lock,
   LogIn,
+  Moon,
   ShieldCheck,
+  Sun,
   User,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { forgotPasswordApi } from '../../services/authApi';
 import { Modal } from '../../components/Modals/Modal';
@@ -20,6 +23,7 @@ import './Login.css';
 
 export function Login() {
   const { isAuthenticated, login } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -99,6 +103,15 @@ export function Login() {
 
   return (
     <div className="login-stage">
+      <button
+        type="button"
+        className="login-theme-btn"
+        onClick={toggleTheme}
+        title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+        aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+      >
+        {isDark ? <Sun size={18} /> : <Moon size={18} />}
+      </button>
       <div className="login-center-wrap">
         {/* Top Centered Brand Identity */}
         <header className="login-brand-header">
