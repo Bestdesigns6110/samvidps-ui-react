@@ -421,7 +421,7 @@ export function Header({ onOpenMobile }) {
           </button>
 
           {/* Help & Support */}
-          <button
+          {/* <button
             type="button"
             className="header-icon-btn"
             onClick={() => setHelpOpen(true)}
@@ -429,7 +429,7 @@ export function Header({ onOpenMobile }) {
             aria-label="Help & Support"
           >
             <HelpCircle size={18} />
-          </button>
+          </button> */}
 
           <span className="header-divider" aria-hidden="true" />
 

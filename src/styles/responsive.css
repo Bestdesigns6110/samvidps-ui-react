@@ -55,7 +55,7 @@
 @media (max-width: 640px) {
 
   .grid-kpi-4,
-  .grid-kpi-3,
+  .grid-kpi-4,
   .grid-kpi-5,
   .grid-3 {
     grid-template-columns: minmax(0, 1fr);

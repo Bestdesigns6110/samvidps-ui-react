@@ -395,23 +395,23 @@ export function Assignments() {
         const memberIsLead = isLeadMember(person);
         const payload = memberIsLead
           ? {
-              type: 'supervisor',
-              projectId: form.projectId,
-              supervisorId: targetId,
-              employeeId: null,
-              assignmentDate: form.assignmentDate,
-              deadline: form.deadline || null,
-              notes: form.notes.trim() || null,
-            }
+            type: 'supervisor',
+            projectId: form.projectId,
+            supervisorId: targetId,
+            employeeId: null,
+            assignmentDate: form.assignmentDate,
+            deadline: form.deadline || null,
+            notes: form.notes.trim() || null,
+          }
           : {
-              type: 'employee',
-              projectId: form.projectId,
-              supervisorId: form.supervisorId || currentUser?.id,
-              employeeId: targetId,
-              assignmentDate: form.assignmentDate,
-              deadline: form.deadline || null,
-              notes: form.notes.trim() || null,
-            };
+            type: 'employee',
+            projectId: form.projectId,
+            supervisorId: form.supervisorId || currentUser?.id,
+            employeeId: targetId,
+            assignmentDate: form.assignmentDate,
+            deadline: form.deadline || null,
+            notes: form.notes.trim() || null,
+          };
         try {
           await createAssignmentApi(payload);
           createdCount += 1;
@@ -626,7 +626,7 @@ export function Assignments() {
       </div>
 
       {/* KPIs */}
-      <div className="grid-kpi-3">
+      <div className="grid-kpi-4">
         <StatCard
           label={isManager ? 'Supervisor Allocations' : 'My Allocated Projects'}
           value={isManager ? stats.supervisorAllocations : projects.length}
@@ -975,9 +975,8 @@ export function Assignments() {
         loading={toggling}
         tone={confirmRow?.status === 'Inactive' ? 'success' : 'danger'}
         title={confirmRow?.status === 'Inactive' ? 'Reactivate Assignment?' : 'Deactivate Assignment?'}
-        message={`Toggle assignment ${confirmRow?.id} (${confirmRow?.projectCode || confirmRow?.projectId}) to ${
-          confirmRow?.status === 'Inactive' ? 'Active' : 'Inactive'
-        }?`}
+        message={`Toggle assignment ${confirmRow?.id} (${confirmRow?.projectCode || confirmRow?.projectId}) to ${confirmRow?.status === 'Inactive' ? 'Active' : 'Inactive'
+          }?`}
         confirmLabel={confirmRow?.status === 'Inactive' ? 'Reactivate' : 'Deactivate'}
       />
     </div>

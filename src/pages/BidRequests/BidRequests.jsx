@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Award,
-  Edit3,
+  SquarePen,
   Eye,
   FileSpreadsheet,
   FolderPlus,
@@ -497,11 +497,11 @@ export function BidRequests() {
             {canCreateProject && (
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm bid-create-project-btn"
                 title="Create project from this awarded bid"
                 onClick={() => handleCreateProjectFromBid(row)}
               >
-                <FolderPlus size={14} />
+                <FolderPlus size={12} />
                 Create Project
               </button>
             )}
@@ -519,7 +519,7 @@ export function BidRequests() {
               title="Edit bid request"
               onClick={() => openEditModal(row)}
             >
-              <Edit3 size={16} />
+              <SquarePen size={16} />
             </button>
           </div>
         );
@@ -878,7 +878,7 @@ export function BidRequests() {
                   openEditModal(bid);
                 }}
               >
-                <Edit3 size={15} />
+                <SquarePen size={15} />
                 Edit Bid Request
               </button>
             )}

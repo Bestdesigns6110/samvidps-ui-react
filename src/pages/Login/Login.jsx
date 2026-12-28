@@ -7,7 +7,7 @@ import {
   Lock,
   LogIn,
   Moon,
-  ShieldCheck,
+  Shield,
   Sun,
   User,
 } from 'lucide-react';
@@ -51,7 +51,7 @@ export function Login() {
     setError('');
     const trimmedId = employeeId.trim();
     if (!trimmedId) {
-      setError('Please enter your Employee ID.');
+      setError('Please Enter your Employee ID.');
       return;
     }
     if (!password) {
@@ -133,7 +133,7 @@ export function Login() {
               <span className="login-orbit login-orbit-1" />
               <span className="login-orbit login-orbit-2" />
               <div className="login-shield-inner">
-                <ShieldCheck size={34} strokeWidth={1.7} />
+                <Shield size={34} strokeWidth={1.7} />
                 <Lock size={13} className="login-shield-lock" strokeWidth={2.4} />
               </div>
             </div>

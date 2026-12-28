@@ -43,7 +43,7 @@ export function Hierarchy() {
         </div>
       </div>
 
-      <div className="grid-kpi-3">
+      <div className="grid-kpi-4">
         <StatCard label="Executive & HR" value={(ceo ? 1 : 0) + admins.length} icon={Network} tone="navy" hint="CEO (Overall) & Admin (HR)" />
         <StatCard label="Active Leads" value={leads.length} icon={GitBranch} tone="blue" hint="Supervisors leading teams" />
         <StatCard
