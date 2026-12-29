@@ -25,7 +25,7 @@
 
 .dash-kpi-grid-manager {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-4);
 }
 
@@ -125,12 +125,35 @@
   font-size: 12px;
 }
 
-.activity-icon.task { background: var(--color-primary-soft); color: var(--color-primary); }
-.activity-icon.leave { background: var(--color-warning-soft); color: var(--color-warning-hover); }
-.activity-icon.project { background: var(--color-success-soft); color: var(--color-success); }
-.activity-icon.assignment { background: var(--color-purple-soft); color: var(--color-purple); }
-.activity-icon.employee { background: var(--color-info-soft); color: var(--color-info); }
-.activity-icon.role { background: #F1F5F9; color: var(--color-navy); }
+.activity-icon.task {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.activity-icon.leave {
+  background: var(--color-warning-soft);
+  color: var(--color-warning-hover);
+}
+
+.activity-icon.project {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.activity-icon.assignment {
+  background: var(--color-purple-soft);
+  color: var(--color-purple);
+}
+
+.activity-icon.employee {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+
+.activity-icon.role {
+  background: #F1F5F9;
+  color: var(--color-navy);
+}
 
 .activity-body {
   flex: 1;
@@ -259,12 +282,14 @@
   .dash-kpi-grid-supervisor {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
   .quick-actions-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 900px) {
+
   .dash-kpi-grid-manager,
   .dash-kpi-grid-employee {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -272,6 +297,7 @@
 }
 
 @media (max-width: 600px) {
+
   .dash-kpi-grid-manager,
   .dash-kpi-grid-supervisor,
   .dash-kpi-grid-employee,

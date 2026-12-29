@@ -16,7 +16,7 @@ export function StatCard({
 
   return (
     <div
-      className={`stat-card ${isInteractive ? 'clickable' : ''}`}
+      className={`stat-card tone-${tone} ${isInteractive ? 'clickable' : ''}`}
       onClick={onClick}
       role={isInteractive ? 'button' : undefined}
       tabIndex={isInteractive ? 0 : undefined}
@@ -32,20 +32,20 @@ export function StatCard({
       }
     >
       <div className="stat-card-top">
-        <div className="flex-col gap-1">
+        {Icon && (
+          <div className={`stat-card-icon ${tone}`}>
+            <Icon size={17} strokeWidth={2.2} />
+          </div>
+        )}
+        <div className="stat-card-copy">
           <span className="stat-card-label">{label}</span>
           <span className="stat-card-value">{value}</span>
         </div>
-        {Icon && (
-          <div className={`stat-card-icon ${tone}`}>
-            <Icon size={16} strokeWidth={2} />
-          </div>
-        )}
       </div>
 
       {(hint || trend) && (
         <div className="stat-card-footer">
-          <span className="truncate">{hint}</span>
+          {hint && <span className="stat-card-pill truncate">{hint}</span>}
           {trend && (
             <span className={`stat-trend ${trendTone}`}>
               {trendTone === 'positive' && <ArrowUpRight size={12} />}

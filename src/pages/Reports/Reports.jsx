@@ -650,7 +650,7 @@ export function Reports() {
       );
       return (
         <>
-          <div className="grid-kpi-3">
+          <div className="grid-kpi-4">
             <StatCard label="Avg Productivity Score" value={`${avgScore}%`} icon={TrendingUp} tone="blue" hint="Weighted by task progress" />
             <StatCard
               label="Top Performer"
@@ -812,7 +812,7 @@ export function Reports() {
     // Supervisor Performance Report
     return (
       <>
-        <div className="grid-kpi-3">
+        <div className="grid-kpi-4">
           <StatCard label="Supervisors Tracked" value={supervisorRows.length} icon={Award} tone="purple" hint="Active delivery leads" />
           <StatCard
             label="Managed Projects"

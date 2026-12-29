@@ -538,7 +538,7 @@ export function Packages() {
       </div>
 
       {/* KPI Strip */}
-      <div className="grid-kpi-3 justify-content-center">
+      <div className="grid-kpi-4 justify-content-center">
         <StatCard
           label="Total Packages"
           value={stats.total}
