@@ -151,7 +151,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
         },
         {
           to: '/tasks',
-          label: 'Task Management List',
+          label: 'Employee Activities',
           icon: CheckSquare,
           roles: ['ceo', 'admin', 'lead'],
         },

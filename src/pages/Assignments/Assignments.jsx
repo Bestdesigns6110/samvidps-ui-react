@@ -88,6 +88,8 @@ export function Assignments() {
     notes: '',
   });
   const [assigneeSearch, setAssigneeSearch] = useState('');
+  const [alreadyAssignedIds, setAlreadyAssignedIds] = useState(() => new Set());
+  const [loadingProjectAssignees, setLoadingProjectAssignees] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -287,7 +289,16 @@ export function Assignments() {
   const allAssignableMembers = useMemo(
     () =>
       employees
-        .filter((e) => e && e.id && e.status !== 'Inactive')
+        .filter((e) => {
+          if (!e || !e.id || e.status === 'Inactive') return false;
+          const roleObj = roleMap[String(e.roleId)];
+          const t = String(roleObj?.systemType || e.roleType || '').toLowerCase();
+          const n = String(roleObj?.name || '').trim().toLowerCase();
+          if (t === 'admin' || n === 'admin') return false;
+          // Lead login only assigns Employees (hide Lead-role users)
+          if (!isManager && isLeadMember(e)) return false;
+          return true;
+        })
         .map((e) => {
           const roleObj = roleMap[String(e.roleId)];
           const lead = isLeadMember(e);
@@ -303,11 +314,19 @@ export function Assignments() {
           if (a._isLead !== b._isLead) return a._isLead ? -1 : 1;
           return String(a.fullName || a.id).localeCompare(String(b.fullName || b.id));
         }),
-    [employees, roleMap, isLeadMember]
+    [employees, roleMap, isLeadMember, isManager]
+  );
+
+  const allAssignableIdSet = useMemo(
+    () => new Set(allAssignableMembers.map((p) => String(p.id))),
+    [allAssignableMembers]
   );
 
   const currentPool = allAssignableMembers;
-  const selectedIds = form.employeeIds;
+  const selectedIds = useMemo(
+    () => form.employeeIds.filter((id) => allAssignableIdSet.has(String(id))),
+    [form.employeeIds, allAssignableIdSet]
+  );
 
   const filteredPool = useMemo(() => {
     const q = assigneeSearch.trim().toLowerCase();
@@ -325,8 +344,60 @@ export function Assignments() {
   const allFilteredPoolSelected =
     filteredPool.length > 0 && filteredPool.every((p) => selectedIds.includes(String(p.id)));
 
+  // Pre-check employees/leads already actively assigned to the selected project
+  useEffect(() => {
+    if (!modalOpen || !form.projectId) {
+      setAlreadyAssignedIds(new Set());
+      setLoadingProjectAssignees(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadExistingProjectAssignees() {
+      setLoadingProjectAssignees(true);
+      try {
+        const result = await listAssignments(
+          { projectId: form.projectId, status: 'Active', page: 1, pageSize: 1000 },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+
+        const existingIds = new Set();
+        (result.items || []).forEach((item) => {
+          if (item.status === 'Inactive') return;
+          if (item.projectId && String(item.projectId) !== String(form.projectId)) return;
+          if (item.type === 'supervisor' && item.supervisorId) {
+            existingIds.add(String(item.supervisorId));
+          } else if (item.employeeId) {
+            existingIds.add(String(item.employeeId));
+          }
+        });
+
+        setAlreadyAssignedIds(existingIds);
+        setForm((prev) => ({
+          ...prev,
+          employeeIds: Array.from(existingIds),
+        }));
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setAlreadyAssignedIds(new Set());
+      } finally {
+        if (active) setLoadingProjectAssignees(false);
+      }
+    }
+
+    loadExistingProjectAssignees();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [modalOpen, form.projectId]);
+
   const togglePoolId = (id) => {
     const key = String(id);
+    if (alreadyAssignedIds.has(key)) return;
     setForm((prev) => {
       const list = prev.employeeIds || [];
       const exists = list.includes(key);
@@ -347,7 +418,10 @@ export function Assignments() {
   };
 
   const handleClearPool = () => {
-    setForm((prev) => ({ ...prev, employeeIds: [] }));
+    setForm((prev) => ({
+      ...prev,
+      employeeIds: Array.from(alreadyAssignedIds),
+    }));
   };
 
   const openModal = () => {
@@ -382,6 +456,13 @@ export function Assignments() {
       return;
     }
 
+    const newTargetIds = form.employeeIds.filter((id) => !alreadyAssignedIds.has(String(id)));
+    if (newTargetIds.length === 0) {
+      toast.info('Selected members are already assigned to this project.');
+      setModalOpen(false);
+      return;
+    }
+
     setErrors({});
     setModalError('');
 
@@ -390,7 +471,7 @@ export function Assignments() {
     const failedItems = [];
 
     try {
-      for (const targetId of form.employeeIds) {
+      for (const targetId of newTargetIds) {
         const person = employeeMap[String(targetId)];
         const memberIsLead = isLeadMember(person);
         const payload = memberIsLead
@@ -858,17 +939,20 @@ export function Assignments() {
                 {selectedIds.map((id) => {
                   const person = employeeMap[String(id)];
                   const label = person?.fullName || id;
+                  const isExisting = alreadyAssignedIds.has(String(id));
                   return (
                     <span key={id} className="asn-chip">
                       <span>{label}</span>
-                      <button
-                        type="button"
-                        className="asn-chip-remove"
-                        onClick={() => togglePoolId(id)}
-                        aria-label={`Remove ${label}`}
-                      >
-                        <X size={11} />
-                      </button>
+                      {!isExisting && (
+                        <button
+                          type="button"
+                          className="asn-chip-remove"
+                          onClick={() => togglePoolId(id)}
+                          aria-label={`Remove ${label}`}
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
                     </span>
                   );
                 })}
@@ -899,20 +983,32 @@ export function Assignments() {
               </div>
 
               <div className="asn-list" role="group" aria-label="Assignable members list">
-                {filteredPool.length === 0 ? (
+                {loadingProjectAssignees ? (
+                  <div className="asn-empty">Checking existing project assignments...</div>
+                ) : filteredPool.length === 0 ? (
                   <div className="asn-empty">No matching employees found.</div>
                 ) : (
                   filteredPool.map((person) => {
                     const idStr = String(person.id);
+                    const isExisting = alreadyAssignedIds.has(idStr);
                     const checked = selectedIds.includes(idStr);
                     const meta = [idStr, person.jobTitle || person.designation || person.department]
                       .filter(Boolean)
                       .join(' • ');
                     return (
-                      <label key={idStr} className={`asn-option ${checked ? 'checked' : ''}`}>
+                      <label
+                        key={idStr}
+                        className={`asn-option ${checked ? 'checked' : ''}`}
+                        title={
+                          isExisting
+                            ? 'Already assigned to this project. Use the table action to deactivate.'
+                            : undefined
+                        }
+                      >
                         <input
                           type="checkbox"
                           checked={checked}
+                          disabled={isExisting}
                           onChange={() => togglePoolId(idStr)}
                         />
                         <Avatar name={person.fullName || idStr} src={person.profileImage} size="xs" />
@@ -920,6 +1016,9 @@ export function Assignments() {
                           <span className="asn-option-name">{person.fullName || idStr}</span>
                           <span className="asn-option-meta">{meta}</span>
                         </span>
+                        {isExisting && (
+                          <StatusBadge status="Assigned" tone="success" showDot={false} />
+                        )}
                         <StatusBadge
                           status={person._roleLabel}
                           tone={person._isLead ? 'purple' : 'info'}

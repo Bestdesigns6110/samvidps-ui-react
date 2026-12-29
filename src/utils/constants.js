@@ -26,7 +26,7 @@ export const APP_MODULES = [
   { key: 'hierarchy', label: 'Org Hierarchy' },
   { key: 'projects', label: 'Projects' },
   { key: 'assignments', label: 'Project Assignments' },
-  { key: 'tasks', label: 'Task Management' },
+  { key: 'tasks', label: 'Employee Activities' },
   { key: 'timesheet', label: 'Timesheet' },
   { key: 'leaves', label: 'Leave Management' },
   { key: 'notifications', label: 'Notifications & Activity' },

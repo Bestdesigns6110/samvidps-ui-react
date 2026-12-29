@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
+  AlertCircle,
   Calendar,
   Check,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
   List,
   Plus,
   Power,
+  RefreshCw,
   RotateCcw,
   Send,
 } from 'lucide-react';
@@ -23,12 +24,18 @@ import { listEmployees } from '../../services/employeeApi';
 import { listPackages } from '../../services/packageApi';
 import { listProjects } from '../../services/projectApi';
 import {
+  createTaskApi,
+  listTasks,
+  reviewTaskApi,
+  setTaskActiveApi,
+  updateTaskApi,
+} from '../../services/taskApi';
+import {
   PROJECT_PRIORITIES,
   TASK_STATUS_COLORS,
   TASK_STATUSES,
 } from '../../utils/constants';
 import { formatDate, formatShortDate, isOverdue, todayIso } from '../../utils/formatters';
-import { generateNextId } from '../../utils/idGenerator';
 import { StatCard } from '../../components/Cards/StatCard';
 import { DataTable } from '../../components/Tables/DataTable';
 import { SearchBar } from '../../components/Tables/SearchBar';
@@ -37,6 +44,7 @@ import { Pagination } from '../../components/Tables/Pagination';
 import { StatusBadge } from '../../components/Common/StatusBadge';
 import { Avatar } from '../../components/Common/Avatar';
 import { ProgressBar } from '../../components/Common/ProgressBar';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { Modal } from '../../components/Modals/Modal';
 import { ConfirmDialog } from '../../components/Modals/ConfirmDialog';
 import {
@@ -53,13 +61,8 @@ export function Tasks() {
   const isExec = roleType === 'ceo' || roleType === 'admin';
 
   const {
-    tasks,
     projects,
     employees,
-    addTask,
-    updateTask,
-    toggleTaskActive,
-    reviewTask,
     getSupervisorProjects,
     getProjectEmployees,
   } = useData();
@@ -68,6 +71,7 @@ export function Tasks() {
   const [tab, setTab] = useState('all'); // all | review
   const [viewMode, setViewMode] = useState('list'); // list | kanban
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
   const [employeeFilter, setEmployeeFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
@@ -76,6 +80,14 @@ export function Tasks() {
   const [sortConfig, setSortConfig] = useState({ key: 'dueDate', direction: 'asc' });
   const [page, setPage] = useState(1);
   const pageSize = 8;
+
+  // API list state
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [apiStats, setApiStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [dragTaskId, setDragTaskId] = useState(null);
   const [dragOverStatus, setDragOverStatus] = useState(null);
@@ -87,6 +99,21 @@ export function Tasks() {
   const [reviewDialog, setReviewDialog] = useState(null); // { task, decision }
   const [reviewComment, setReviewComment] = useState('');
   const [errors, setErrors] = useState({});
+  const [modalError, setModalError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [toggling, setToggling] = useState(false);
+
+  const reloadTasks = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   // API-backed data for cascading Project -> Package -> Activity -> Employee selection
   const [apiProjects, setApiProjects] = useState(null);
@@ -184,22 +211,75 @@ export function Tasks() {
 
   const visibleProjects = allProjects;
 
-  const visibleProjectIds = useMemo(
-    () => new Set(visibleProjects.map((p) => String(p.id))),
-    [visibleProjects]
-  );
+  // Fetch tasks (employee activities) from backend API
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
 
-  const scopedTasks = useMemo(
-    () => tasks.filter((t) => visibleProjectIds.has(String(t.projectId))),
-    [tasks, visibleProjectIds]
-  );
+    async function fetchTasks() {
+      setLoading(true);
+      setApiError('');
+      try {
+        const result = await listTasks(
+          {
+            tab,
+            search: debouncedSearch || undefined,
+            projectId: projectFilter || undefined,
+            assignedTo: employeeFilter || undefined,
+            priority: priorityFilter || undefined,
+            status: tab === 'review' ? 'Submitted for Review' : statusFilter || undefined,
+            isActive:
+              tab === 'review'
+                ? 'true'
+                : activeFilter === 'Active'
+                  ? 'true'
+                  : activeFilter === 'Inactive'
+                    ? 'false'
+                    : undefined,
+            supervisorId: isLead ? currentUser?.id : undefined,
+            sortBy: sortConfig.key,
+            sortOrder: sortConfig.direction,
+            page: viewMode === 'kanban' ? 1 : page,
+            pageSize: viewMode === 'kanban' ? 1000 : pageSize,
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        setRows(result.items || []);
+        setTotalCount(
+          typeof result.total === 'number' ? result.total : (result.items || []).length
+        );
+        setApiStats(result.stats || null);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setApiError(err?.message || 'Failed to load employee activities.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
 
-  const submittedTasks = useMemo(
-    () => scopedTasks.filter((t) => t.isActive !== false && t.status === 'Submitted for Review'),
-    [scopedTasks]
-  );
-
-  const nextTaskId = useMemo(() => generateNextId(tasks, 'TSK'), [tasks]);
+    fetchTasks();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    tab,
+    viewMode,
+    debouncedSearch,
+    projectFilter,
+    employeeFilter,
+    priorityFilter,
+    statusFilter,
+    activeFilter,
+    isLead,
+    currentUser?.id,
+    sortConfig.key,
+    sortConfig.direction,
+    page,
+    pageSize,
+    refreshKey,
+  ]);
 
   const [form, setForm] = useState({
     title: '',
@@ -332,61 +412,30 @@ export function Tasks() {
   }, [form.projectId, visibleProjects, employeeMap, getProjectEmployees]);
 
   const stats = useMemo(() => {
-    const active = scopedTasks.filter((t) => t.isActive !== false);
+    if (apiStats) {
+      return {
+        total: Number(apiStats.total ?? 0),
+        inProgress: Number(apiStats.inProgress ?? apiStats.in_progress ?? 0),
+        submitted: Number(apiStats.submitted ?? apiStats.submittedForReview ?? apiStats.submitted_for_review ?? 0),
+        completed: Number(apiStats.completed ?? 0),
+      };
+    }
+    const active = rows.filter((t) => t.isActive !== false);
     return {
       total: active.length,
       inProgress: active.filter((t) => t.status === 'In Progress').length,
       submitted: active.filter((t) => t.status === 'Submitted for Review').length,
       completed: active.filter((t) => t.status === 'Completed').length,
     };
-  }, [scopedTasks]);
-
-  const filteredTasks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const source = tab === 'review' ? submittedTasks : scopedTasks;
-    const list = source.filter((t) => {
-      const emp = employees.find((e) => e.id === t.assignedTo);
-      const matchesSearch =
-        !q ||
-        t.id.toLowerCase().includes(q) ||
-        t.title.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        emp?.fullName?.toLowerCase().includes(q);
-      const matchesProj = !projectFilter || t.projectId === projectFilter;
-      const matchesEmp = !employeeFilter || t.assignedTo === employeeFilter;
-      const matchesPri = !priorityFilter || t.priority === priorityFilter;
-      const matchesStatus = tab === 'review' ? true : !statusFilter || t.status === statusFilter;
-      const matchesActive =
-        tab === 'review'
-          ? true
-          : !activeFilter || (activeFilter === 'Active' ? t.isActive !== false : t.isActive === false);
-      return (
-        matchesSearch && matchesProj && matchesEmp && matchesPri && matchesStatus && matchesActive
-      );
-    });
-
-    return [...list].sort((a, b) => {
-      const dir = sortConfig.direction === 'asc' ? 1 : -1;
-      return String(a[sortConfig.key] || '').localeCompare(String(b[sortConfig.key] || '')) * dir;
-    });
-  }, [
-    tab,
-    submittedTasks,
-    scopedTasks,
-    employees,
-    search,
-    projectFilter,
-    employeeFilter,
-    priorityFilter,
-    statusFilter,
-    activeFilter,
-    sortConfig,
-  ]);
+  }, [apiStats, rows]);
 
   const paginatedTasks = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredTasks.slice(start, start + pageSize);
-  }, [filteredTasks, page]);
+    if (rows.length > pageSize) {
+      const start = (page - 1) * pageSize;
+      return rows.slice(start, start + pageSize);
+    }
+    return rows;
+  }, [rows, page, pageSize]);
 
   const handleSort = (key) => {
     setSortConfig((prev) => ({
@@ -415,6 +464,7 @@ export function Tasks() {
       progress: defaultStatus === 'Completed' ? 100 : defaultStatus === 'In Progress' ? 35 : 0,
     });
     setErrors({});
+    setModalError('');
     setModalOpen(true);
   };
 
@@ -436,14 +486,14 @@ export function Tasks() {
       progress: task.progress,
     });
     setErrors({});
+    setModalError('');
     setModalOpen(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
-    if (!form.title.trim()) nextErrors.title = 'Task title is required.';
-    if (!form.description.trim()) nextErrors.description = 'Description is required.';
+    if (!form.description.trim()) nextErrors.description = 'Activity description is required.';
     if (!form.projectId) nextErrors.projectId = 'Select a project.';
     if (projectPackages.length > 0 && !form.packageId) {
       nextErrors.packageId = 'Select a package.';
@@ -466,49 +516,98 @@ export function Tasks() {
       packageActivityOptions.find((a) => a.value === String(form.activityId))?.label || '';
 
     const payload = {
-      ...form,
+      title: selectedActivityLabel || editingTask?.title || form.description.trim().slice(0, 80),
+      description: form.description.trim(),
+      projectId: form.projectId,
+      packageId: form.packageId || null,
       packageName: selectedPackage?.name || '',
+      activityId: form.activityId || null,
       activityName: selectedActivityLabel,
+      assignedTo: form.assignedTo,
+      startDate: form.startDate,
+      dueDate: form.dueDate,
+      priority: form.priority || 'High',
+      status: editingTask ? form.status : 'Pending',
+      progress: editingTask ? Number(form.progress ?? 0) : 0,
+      estimatedHours: Number(form.estimatedHours ?? 0),
+      actualHours: Number(form.actualHours ?? 0),
     };
 
-    if (editingTask) {
-      updateTask(editingTask.id, payload, currentUser?.id);
-      toast.success(`Updated task ${editingTask.id}.`);
-    } else {
-      const created = addTask(payload, currentUser?.id);
-      toast.success(`Created task ${created.id} — ${created.title}.`);
+    setSubmitting(true);
+    setModalError('');
+    try {
+      if (editingTask) {
+        const updated = await updateTaskApi(editingTask.id, payload);
+        toast.success(`Updated activity ${updated.taskCode || updated.id}.`);
+      } else {
+        const created = await createTaskApi(payload);
+        toast.success(
+          `Assigned activity ${created.taskCode || created.id}${created.title ? ` — ${created.title}` : ''}.`
+        );
+      }
+      setModalOpen(false);
+      reloadTasks();
+    } catch (err) {
+      setModalError(err?.message || 'Failed to save activity.');
+    } finally {
+      setSubmitting(false);
     }
-    setModalOpen(false);
   };
 
-  const handleQuickStatusChange = (taskId, newStatus) => {
-    updateTask(taskId, { status: newStatus }, currentUser?.id);
-    toast.success(`Moved ${taskId} to ${newStatus}.`);
+  const handleQuickStatusChange = async (taskId, newStatus) => {
+    try {
+      await updateTaskApi(taskId, { status: newStatus });
+      toast.success(`Moved ${taskId} to ${newStatus}.`);
+      reloadTasks();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update activity status.');
+    }
   };
 
-  const handleReviewConfirm = () => {
+  const handleReviewConfirm = async () => {
     if (!reviewDialog) return;
-    reviewTask(reviewDialog.task.id, reviewDialog.decision, reviewComment.trim(), currentUser?.id);
-    toast.success(
-      reviewDialog.decision === 'Approved'
-        ? `Approved ${reviewDialog.task.id} and marked Completed.`
-        : `Returned ${reviewDialog.task.id} for correction.`
-    );
-    setReviewDialog(null);
-    setReviewComment('');
+    setReviewSubmitting(true);
+    try {
+      await reviewTaskApi(reviewDialog.task.id, {
+        decision: reviewDialog.decision,
+        comment: reviewComment.trim(),
+      });
+      const label = reviewDialog.task.taskCode || reviewDialog.task.id;
+      toast.success(
+        reviewDialog.decision === 'Approved'
+          ? `Approved ${label} and marked Completed.`
+          : `Returned ${label} for correction.`
+      );
+      setReviewDialog(null);
+      setReviewComment('');
+      reloadTasks();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to submit review decision.');
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
-  const handleToggleConfirm = () => {
+  const handleToggleConfirm = async () => {
     if (!confirmTask) return;
-    const nextLabel = confirmTask.isActive !== false ? 'Inactive' : 'Active';
-    toggleTaskActive(confirmTask.id, currentUser?.id);
-    toast.success(`Task ${confirmTask.id} marked as ${nextLabel}.`);
-    setConfirmTask(null);
+    const nextIsActive = confirmTask.isActive === false;
+    const nextLabel = nextIsActive ? 'Active' : 'Inactive';
+    setToggling(true);
+    try {
+      await setTaskActiveApi(confirmTask.id, nextIsActive);
+      toast.success(`Activity ${confirmTask.taskCode || confirmTask.id} marked as ${nextLabel}.`);
+      setConfirmTask(null);
+      reloadTasks();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to update activity state.');
+    } finally {
+      setToggling(false);
+    }
   };
 
   const onDragStart = (e, taskId) => {
     setDragTaskId(taskId);
-    e.dataTransfer.setData('text/plain', taskId);
+    e.dataTransfer.setData('text/plain', String(taskId));
     e.dataTransfer.effectAllowed = 'move';
   };
 
@@ -518,9 +617,9 @@ export function Tasks() {
     setDragOverStatus(null);
     setDragTaskId(null);
     if (!id) return;
-    const task = scopedTasks.find((t) => t.id === id);
+    const task = rows.find((t) => String(t.id) === String(id));
     if (task && task.status !== targetStatus) {
-      handleQuickStatusChange(id, targetStatus);
+      handleQuickStatusChange(task.id, targetStatus);
     }
   };
 
@@ -529,7 +628,7 @@ export function Tasks() {
       key: 'id',
       label: 'Task ID',
       sortable: true,
-      render: (row) => <span className="mono-id">{row.id}</span>,
+      render: (row) => <span className="mono-id">{row.taskCode || row.id}</span>,
     },
     {
       key: 'title',
@@ -555,9 +654,9 @@ export function Tasks() {
           projects.find((p) => String(p.id) === String(row.projectId));
         return (
           <div>
-            <span className="mono-id">{row.projectId}</span>
+            <span className="mono-id">{row.projectCode || proj?.projectCode || row.projectId}</span>
             <div className="person-cell-sub truncate" style={{ maxWidth: 160 }}>
-              {proj?.name}
+              {row.projectName || proj?.name}
             </div>
             {(row.packageName || row.activityName) && (
               <div className="person-cell-sub truncate" style={{ maxWidth: 160 }}>
@@ -573,10 +672,12 @@ export function Tasks() {
       label: 'Assigned Employee',
       render: (row) => {
         const emp = employeeMap[String(row.assignedTo)];
-        return emp ? (
+        const name = row.assignedToName || emp?.fullName;
+        const image = row.assignedToImage || emp?.profileImage;
+        return name ? (
           <div className="person-cell">
-            <Avatar name={emp.fullName} src={emp.profileImage} size="xs" />
-            <span style={{ fontSize: 13, fontWeight: 500 }}>{emp.fullName}</span>
+            <Avatar name={name} src={image} size="xs" />
+            <span style={{ fontSize: 13, fontWeight: 500 }}>{name}</span>
           </div>
         ) : (
           row.assignedTo
@@ -677,7 +778,7 @@ export function Tasks() {
     <div className="flex-col gap-5 animate-fade">
       <div className="page-header">
         <div className="page-header-left">
-          <h1 className="page-title">Task Management</h1>
+          <h1 className="page-title">Employee Activities</h1>
           <p className="page-subtitle">
             {isLead
               ? 'Assign tasks, track estimated vs. actual hours, and approve or return submitted deliverables.'
@@ -685,6 +786,16 @@ export function Tasks() {
           </p>
         </div>
         <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={reloadTasks}
+            disabled={loading}
+            title="Refresh activities"
+          >
+            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+            Refresh
+          </button>
           <div className="view-toggle" role="tablist" aria-label="Task view mode">
             <button
               type="button"
@@ -718,7 +829,7 @@ export function Tasks() {
               disabled={visibleProjects.length === 0}
             >
               <Plus size={16} />
-              Add Task
+              Assign Activity
             </button>
           )}
         </div>
@@ -743,7 +854,7 @@ export function Tasks() {
           }}
         >
           All Tasks
-          <span className="tab-count">{scopedTasks.filter((t) => t.isActive !== false).length}</span>
+          <span className="tab-count">{stats.total}</span>
         </button>
         <button
           type="button"
@@ -755,9 +866,32 @@ export function Tasks() {
           }}
         >
           Lead Review Queue
-          <span className="tab-count">{submittedTasks.length}</span>
+          <span className="tab-count">{stats.submitted}</span>
         </button>
       </div>
+
+      {apiError && (
+        <div
+          className="panel"
+          style={{
+            padding: '12px 16px',
+            borderColor: 'rgba(239, 68, 68, 0.35)',
+            background: '#fef2f2',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div className="flex items-center gap-2" style={{ color: '#b91c1c', fontSize: 13.5 }}>
+            <AlertCircle size={16} />
+            <span>{apiError}</span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reloadTasks}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Filters + List */}
       <div className="panel">
@@ -825,31 +959,39 @@ export function Tasks() {
 
         {viewMode === 'list' && (
           <>
-            <DataTable
-              columns={columns}
-              data={paginatedTasks}
-              sortConfig={sortConfig}
-              onSort={handleSort}
-              rowClassName={(r) =>
-                r.isActive === false
-                  ? 'row-inactive'
-                  : isOverdue(r.dueDate, r.status)
-                    ? 'row-overdue'
-                    : ''
-              }
-              emptyTitle={tab === 'review' ? 'No tasks awaiting review' : 'No tasks found'}
-              emptyDescription={
-                tab === 'review'
-                  ? 'All submitted deliverables have been reviewed.'
-                  : 'Adjust filters or create a new task.'
-              }
-            />
-            <Pagination
-              currentPage={page}
-              totalItems={filteredTasks.length}
-              pageSize={pageSize}
-              onPageChange={setPage}
-            />
+            {loading ? (
+              <div style={{ padding: 16 }}>
+                <LoadingSkeleton variant="table" count={pageSize} />
+              </div>
+            ) : (
+              <>
+                <DataTable
+                  columns={columns}
+                  data={paginatedTasks}
+                  sortConfig={sortConfig}
+                  onSort={handleSort}
+                  rowClassName={(r) =>
+                    r.isActive === false
+                      ? 'row-inactive'
+                      : isOverdue(r.dueDate, r.status)
+                        ? 'row-overdue'
+                        : ''
+                  }
+                  emptyTitle={tab === 'review' ? 'No tasks awaiting review' : 'No tasks found'}
+                  emptyDescription={
+                    tab === 'review'
+                      ? 'All submitted deliverables have been reviewed.'
+                      : 'Adjust filters or create a new task.'
+                  }
+                />
+                <Pagination
+                  currentPage={page}
+                  totalItems={totalCount}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                />
+              </>
+            )}
           </>
         )}
       </div>
@@ -858,7 +1000,7 @@ export function Tasks() {
       {viewMode === 'kanban' && (
         <div className="kanban-board">
           {TASK_STATUSES.map((colStatus) => {
-            const colTasks = filteredTasks.filter((t) => t.status === colStatus);
+            const colTasks = rows.filter((t) => t.status === colStatus);
             const isOver = dragOverStatus === colStatus;
             return (
               <div
@@ -900,7 +1042,9 @@ export function Tasks() {
                     <div className="kanban-empty">Drop tasks here</div>
                   ) : (
                     colTasks.map((task) => {
-                      const emp = employees.find((e) => e.id === task.assignedTo);
+                      const emp = employeeMap[String(task.assignedTo)];
+                      const empName = task.assignedToName || emp?.fullName || task.assignedTo;
+                      const empImg = task.assignedToImage || emp?.profileImage;
                       const overdue = isOverdue(task.dueDate, task.status);
                       return (
                         <div
@@ -916,7 +1060,7 @@ export function Tasks() {
                           onClick={() => setDetailTask(task)}
                         >
                           <div className="kanban-card-top">
-                            <span className="mono-id">{task.id}</span>
+                            <span className="mono-id">{task.taskCode || task.id}</span>
                             <StatusBadge status={task.priority} showDot={false} />
                           </div>
                           <div className="kanban-card-title">{task.title}</div>
@@ -934,11 +1078,11 @@ export function Tasks() {
                             className="kanban-card-footer"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <Avatar name={emp?.fullName || task.assignedTo} src={emp?.profileImage} size="xs" />
+                            <Avatar name={empName} src={empImg} size="xs" />
                             {isLead && (
                               <select
                                 className="kanban-status-mini"
-                                aria-label={`Change status for ${task.id}`}
+                                aria-label={`Change status for ${task.taskCode || task.id}`}
                                 value={task.status}
                                 onChange={(e) => handleQuickStatusChange(task.id, e.target.value)}
                               >
@@ -965,10 +1109,13 @@ export function Tasks() {
       <Modal
         isOpen={Boolean(detailTask)}
         onClose={() => setDetailTask(null)}
-        title={detailTask ? `${detailTask.id} — ${detailTask.title}` : ''}
+        title={detailTask ? `${detailTask.taskCode || detailTask.id} — ${detailTask.title}` : ''}
         subtitle={
           detailTask
-            ? `${projects.find((p) => p.id === detailTask.projectId)?.name || detailTask.projectId}`
+            ? detailTask.projectName ||
+              visibleProjects.find((p) => String(p.id) === String(detailTask.projectId))?.name ||
+              projects.find((p) => String(p.id) === String(detailTask.projectId))?.name ||
+              detailTask.projectId
             : ''
         }
         size="lg"
@@ -1019,7 +1166,9 @@ export function Tasks() {
               <div className="meta-item">
                 <span className="meta-label">Assigned Employee</span>
                 <span className="meta-value">
-                  {employeeMap[String(detailTask.assignedTo)]?.fullName || detailTask.assignedTo}
+                  {detailTask.assignedToName ||
+                    employeeMap[String(detailTask.assignedTo)]?.fullName ||
+                    detailTask.assignedTo}
                 </span>
               </div>
               <div className="meta-item">
@@ -1112,26 +1261,59 @@ export function Tasks() {
       {/* Create / Edit Task Modal */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingTask ? `Edit Task — ${editingTask.id}` : 'Create & Assign Task'}
+        onClose={submitting ? () => {} : () => setModalOpen(false)}
+        title={
+          editingTask
+            ? `Edit Activity — ${editingTask.taskCode || editingTask.id}`
+            : 'Assign the Activity'
+        }
         subtitle="Include estimated working hours and clear deliverable scope."
         size="lg"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setModalOpen(false)}
+              disabled={submitting}
+            >
               Cancel
             </button>
-            <button type="submit" form="task-form" className="btn btn-primary">
-              {editingTask ? 'Save Task' : 'Create Task'}
+            <button type="submit" form="task-form" className="btn btn-primary" disabled={submitting}>
+              {submitting
+                ? 'Saving...'
+                : editingTask
+                  ? 'Save Changes'
+                  : 'Assign Activity'}
             </button>
           </>
         }
       >
         <form id="task-form" onSubmit={handleSubmit} className="form-grid">
+          {modalError && (
+            <div
+              className="form-full-width"
+              style={{
+                gridColumn: '1 / -1',
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                background: '#fef2f2',
+                color: '#b91c1c',
+                fontSize: 13,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <AlertCircle size={15} />
+              <span>{modalError}</span>
+            </div>
+          )}
           <FormInput
             label="Task ID (Auto Generated)"
             name="taskId"
-            value={editingTask ? editingTask.id : nextTaskId}
+            value={editingTask ? editingTask.taskCode || editingTask.id : 'Auto-generated'}
             readOnly
             disabled
           />
@@ -1223,18 +1405,8 @@ export function Tasks() {
             error={errors.assignedTo}
             required
           />
-          <FormInput
-            label="Task Title"
-            name="title"
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            placeholder="e.g. Implement review comment history"
-            error={errors.title}
-            required
-            fullWidth
-          />
           <FormTextarea
-            label="Task Description"
+            label="Activity Description"
             name="description"
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -1242,14 +1414,6 @@ export function Tasks() {
             error={errors.description}
             required
             fullWidth
-          />
-          <FormSelect
-            label="Priority"
-            name="priority"
-            value={form.priority}
-            onChange={(e) => setForm({ ...form, priority: e.target.value })}
-            options={PROJECT_PRIORITIES}
-            required
           />
           <DatePicker
             label="Start Date"
@@ -1285,35 +1449,6 @@ export function Tasks() {
             value={form.actualHours}
             onChange={(e) => setForm({ ...form, actualHours: Number(e.target.value) })}
           />
-          <FormSelect
-            label="Task Status"
-            name="status"
-            value={form.status}
-            onChange={(e) => setForm({ ...form, status: e.target.value })}
-            options={TASK_STATUSES}
-            required
-          />
-          <div className="form-group">
-            <label className="form-label" htmlFor="task-progress">
-              Completion Progress
-            </label>
-            <div className="range-wrap" style={{ height: 40 }}>
-              <input
-                id="task-progress"
-                type="range"
-                min="0"
-                max="100"
-                step="5"
-                className="range-input"
-                value={form.status === 'Completed' ? 100 : form.progress}
-                disabled={form.status === 'Completed'}
-                onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })}
-              />
-              <span className="range-value">
-                {form.status === 'Completed' ? 100 : form.progress}%
-              </span>
-            </div>
-          </div>
         </form>
       </Modal>
 
@@ -1322,6 +1457,7 @@ export function Tasks() {
         isOpen={Boolean(reviewDialog)}
         onClose={() => setReviewDialog(null)}
         onConfirm={handleReviewConfirm}
+        loading={reviewSubmitting}
         tone={reviewDialog?.decision === 'Approved' ? 'success' : 'warning'}
         title={
           reviewDialog?.decision === 'Approved'
@@ -1331,8 +1467,8 @@ export function Tasks() {
         message={
           reviewDialog
             ? reviewDialog.decision === 'Approved'
-              ? `Approve "${reviewDialog.task.title}" (${reviewDialog.task.id}) and mark it Completed?`
-              : `Return "${reviewDialog.task.title}" (${reviewDialog.task.id}) to In Progress with feedback for the employee?`
+              ? `Approve "${reviewDialog.task.title}" (${reviewDialog.task.taskCode || reviewDialog.task.id}) and mark it Completed?`
+              : `Return "${reviewDialog.task.title}" (${reviewDialog.task.taskCode || reviewDialog.task.id}) to In Progress with feedback for the employee?`
             : ''
         }
         confirmLabel={
@@ -1358,9 +1494,10 @@ export function Tasks() {
         isOpen={Boolean(confirmTask)}
         onClose={() => setConfirmTask(null)}
         onConfirm={handleToggleConfirm}
+        loading={toggling}
         tone={confirmTask?.isActive !== false ? 'danger' : 'success'}
         title={confirmTask?.isActive !== false ? 'Inactivate Task?' : 'Reactivate Task?'}
-        message={`Mark "${confirmTask?.title}" (${confirmTask?.id}) as ${confirmTask?.isActive !== false ? 'Inactive' : 'Active'
+        message={`Mark "${confirmTask?.title}" (${confirmTask?.taskCode || confirmTask?.id}) as ${confirmTask?.isActive !== false ? 'Inactive' : 'Active'
           }?`}
         confirmLabel={confirmTask?.isActive !== false ? 'Inactivate' : 'Reactivate'}
       />

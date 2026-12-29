@@ -32,7 +32,7 @@ const ROUTE_LABELS = {
   hierarchy: 'Organizational Hierarchy',
   projects: 'Projects',
   assignments: 'Project Assignments',
-  tasks: 'Task Management',
+  tasks: 'Employee Activities',
   'my-tasks': 'Assigned Projects / Tasks',
   timesheet: 'Timesheet Calendar',
   leaves: 'Leave Management',
