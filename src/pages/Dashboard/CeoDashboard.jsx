@@ -225,6 +225,7 @@ export function CeoDashboard() {
 
       {/* Dashboard Filters */}
       <div className="ceo-filter-bar" role="region" aria-label="Dashboard filters">
+
         <button
           type="button"
           className={`ceo-clear-filters-btn ${hasActiveFilters ? 'active' : ''}`}
