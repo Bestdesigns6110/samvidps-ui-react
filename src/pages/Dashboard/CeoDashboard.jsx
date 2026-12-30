@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -9,7 +9,6 @@ import {
   CheckSquare,
   Clock,
   MoreHorizontal,
-  Network,
   Plus,
   UserCheck,
   Users,
@@ -29,7 +28,7 @@ import {
 } from 'recharts';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { CHART_COLORS, TASK_STATUS_COLORS } from '../../utils/constants';
+import { CHART_COLORS, PROJECT_PRIORITIES, TASK_STATUS_COLORS } from '../../utils/constants';
 import { formatRelativeTime } from '../../utils/formatters';
 import { StatCard } from '../../components/Cards/StatCard';
 import { ChartCard, CustomChartTooltip, DonutLegend } from '../../components/Charts/ChartWidgets';
@@ -50,15 +49,53 @@ export function CeoDashboard() {
   } = useData();
   const navigate = useNavigate();
 
+  const [projectFilter, setProjectFilter] = useState('');
+  const [personFilter, setPersonFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
+
+  const hasActiveFilters = Boolean(projectFilter || personFilter || priorityFilter);
+
+  const clearFilters = () => {
+    setProjectFilter('');
+    setPersonFilter('');
+    setPriorityFilter('');
+  };
+
+  const activeProjectsList = useMemo(
+    () => projects.filter((p) => p.isActive !== false),
+    [projects]
+  );
+
+  const activePeopleList = useMemo(
+    () =>
+      employees
+        .filter((e) => e.status === 'Active')
+        .sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || ''))),
+    [employees]
+  );
+
+  const filteredTasks = useMemo(
+    () =>
+      tasks.filter((t) => {
+        if (t.isActive === false) return false;
+        if (projectFilter && String(t.projectId) !== String(projectFilter)) return false;
+        if (personFilter && String(t.assignedTo) !== String(personFilter)) return false;
+        if (priorityFilter && String(t.priority) !== String(priorityFilter)) return false;
+        return true;
+      }),
+    [tasks, projectFilter, personFilter, priorityFilter]
+  );
+
   const metrics = useMemo(() => {
     const activeEmployees = employees.filter((e) => e.status === 'Active').length;
     const inactiveEmployees = employees.length - activeEmployees;
-    const activeProjects = projects.filter(
-      (p) => p.isActive !== false && (p.status === 'In Progress' || p.status === 'Planning')
+    const activeProjects = activeProjectsList.filter(
+      (p) =>
+        (!projectFilter || String(p.id) === String(projectFilter)) &&
+        (p.status === 'In Progress' || p.status === 'Planning')
     ).length;
-    const activeTasks = tasks.filter((t) => t.isActive !== false);
-    const pendingTasks = activeTasks.filter((t) => t.status === 'Pending').length;
-    const completedTasks = activeTasks.filter((t) => t.status === 'Completed').length;
+    const pendingTasks = filteredTasks.filter((t) => t.status === 'Pending').length;
+    const completedTasks = filteredTasks.filter((t) => t.status === 'Completed').length;
     const pendingLeaves = leaves.filter(
       (l) => l.status === 'Pending with Lead' || l.status === 'Recommended by Lead'
     ).length;
@@ -68,17 +105,17 @@ export function CeoDashboard() {
       activeEmployees,
       inactiveEmployees,
       activeProjects,
-      totalTasks: activeTasks.length,
+      totalTasks: filteredTasks.length,
       pendingTasks,
       completedTasks,
       pendingLeaves,
     };
-  }, [employees, projects, tasks, leaves]);
+  }, [employees, activeProjectsList, filteredTasks, leaves, projectFilter]);
 
   const projectProgressData = useMemo(
     () =>
-      projects
-        .filter((p) => p.isActive !== false)
+      activeProjectsList
+        .filter((p) => !projectFilter || String(p.id) === String(projectFilter))
         .map((p) => ({
           id: p.id,
           name: p.name,
@@ -86,18 +123,23 @@ export function CeoDashboard() {
           status: p.status,
           Progress: getProjectProgress(p.id),
         })),
-    [projects, getProjectProgress]
+    [activeProjectsList, projectFilter, getProjectProgress]
   );
 
   const employeeActivityData = useMemo(() => {
     return employees
-      .filter((e) => e.roleType === 'employee' && e.status === 'Active')
+      .filter(
+        (e) =>
+          e.roleType === 'employee' &&
+          e.status === 'Active' &&
+          (!personFilter || String(e.id) === String(personFilter))
+      )
       .map((emp) => {
         const hrs = timesheets
           .filter((ts) => ts.employeeId === emp.id && ts.date.startsWith('2026-12'))
           .reduce((s, ts) => s + Number(ts.hours || 0), 0);
-        const done = tasks.filter(
-          (t) => t.assignedTo === emp.id && t.status === 'Completed' && t.isActive !== false
+        const done = filteredTasks.filter(
+          (t) => t.assignedTo === emp.id && t.status === 'Completed'
         ).length;
         return {
           name: emp.fullName.split(' ')[0],
@@ -107,56 +149,53 @@ export function CeoDashboard() {
       })
       .sort((a, b) => b.Hours - a.Hours)
       .slice(0, 7);
-  }, [employees, timesheets, tasks]);
+  }, [employees, timesheets, filteredTasks, personFilter]);
 
   const taskStatusDonut = useMemo(() => {
     const counts = {};
-    tasks
-      .filter((t) => t.isActive !== false)
-      .forEach((t) => {
-        counts[t.status] = (counts[t.status] || 0) + 1;
-      });
+    filteredTasks.forEach((t) => {
+      counts[t.status] = (counts[t.status] || 0) + 1;
+    });
     return Object.entries(counts).map(([name, value]) => ({
       name,
       value,
       color: TASK_STATUS_COLORS[name] || CHART_COLORS.slate,
     }));
-  }, [tasks]);
+  }, [filteredTasks]);
 
   const boardColumns = useMemo(() => {
-    const active = tasks.filter((t) => t.isActive !== false);
     return [
       {
         key: 'not-started',
-        title: 'Not Started',
-        items: active.filter((t) => t.status === 'Pending'),
+        title: 'Prioritized Backlog (To-Do List)',
+        items: filteredTasks.filter((t) => t.status === 'Pending'),
       },
       {
         key: 'in-progress',
         title: 'In-Progress',
-        items: active.filter((t) => t.status === 'In Progress'),
+        items: filteredTasks.filter((t) => t.status === 'In Progress'),
       },
       {
         key: 'completed',
         title: 'Completed',
-        items: active.filter((t) => t.status === 'Submitted for Review'),
+        items: filteredTasks.filter((t) => t.status === 'Submitted for Review'),
       },
       {
         key: 'verified',
         title: 'Verified',
-        items: active.filter(
+        items: filteredTasks.filter(
           (t) => t.status === 'Completed' && Array.isArray(t.reviewHistory) && t.reviewHistory.length > 0
         ),
       },
       {
         key: 'done',
         title: 'Done',
-        items: active.filter(
+        items: filteredTasks.filter(
           (t) => t.status === 'Completed' && (!Array.isArray(t.reviewHistory) || t.reviewHistory.length === 0)
         ),
       },
     ];
-  }, [tasks]);
+  }, [filteredTasks]);
 
   const formatShortDate = (iso) => {
     if (!iso) return 'No date';
@@ -166,22 +205,77 @@ export function CeoDashboard() {
   };
 
   return (
-    <div className="flex-col gap-5 animate-fade">
+    <div className="flex-col gap-2 animate-fade">
       <div className="dash-welcome">
         <div className="dash-welcome-copy">
-          <h1>CEO — {currentUser?.fullName?.split(' ')[0]}</h1>
-          <p>
+          {/* <h1>CEO — {currentUser?.fullName?.split(' ')[0]}</h1> */}
+          {/* <p>
             Company-wide executive snapshot across workforce status, active projects, task
             execution, and leave approvals.
-          </p>
+          </p> */}
         </div>
-        <div className="page-header-actions">
+        {/* <div className="page-header-actions">
 
           <button type="button" className="btn btn-primary" onClick={() => navigate('/projects')}>
             <Briefcase size={16} />
             View Projects
           </button>
-        </div>
+        </div> */}
+      </div>
+
+      {/* Dashboard Filters */}
+      <div className="ceo-filter-bar" role="region" aria-label="Dashboard filters">
+
+        <button
+          type="button"
+          className={`ceo-clear-filters-btn ${hasActiveFilters ? 'active' : ''}`}
+          onClick={clearFilters}
+          disabled={!hasActiveFilters}
+        >
+          Clear filters
+        </button>
+
+        <select
+          className="filter-select ceo-filter-select"
+          value={projectFilter}
+          onChange={(e) => setProjectFilter(e.target.value)}
+          aria-label="Filter by project"
+        >
+          <option value="">All projects</option>
+          {activeProjectsList.map((proj) => (
+            <option key={proj.id} value={proj.id}>
+              {proj.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="filter-select ceo-filter-select"
+          value={personFilter}
+          onChange={(e) => setPersonFilter(e.target.value)}
+          aria-label="Filter by person"
+        >
+          <option value="">All people</option>
+          {activePeopleList.map((emp) => (
+            <option key={emp.id} value={emp.id}>
+              {emp.fullName}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="filter-select ceo-filter-select"
+          value={priorityFilter}
+          onChange={(e) => setPriorityFilter(e.target.value)}
+          aria-label="Filter by priority"
+        >
+          <option value="">All priorities</option>
+          {PROJECT_PRIORITIES.map((prio) => (
+            <option key={prio} value={prio}>
+              {prio}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* 5-Column Task Pipeline Board */}
@@ -230,11 +324,14 @@ export function CeoDashboard() {
                         <div className="ceo-board-card-foot">
                           <span className="ceo-board-task-id">{task.id}</span>
                           {assignee && (
-                            <Avatar
-                              name={assignee.fullName}
-                              src={assignee.profileImage}
-                              size="xs"
-                            />
+                            <span className="ceo-board-assignee" title={assignee.fullName}>
+                              <span className="ceo-board-assignee-name">{assignee.fullName}</span>
+                              <Avatar
+                                name={assignee.fullName}
+                                src={assignee.profileImage}
+                                size="xs"
+                              />
+                            </span>
                           )}
                         </div>
                       </div>
