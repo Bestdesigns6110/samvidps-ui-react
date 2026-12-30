@@ -367,6 +367,7 @@
   .ceo-filter-bar {
     justify-content: flex-start;
   }
+
   .ceo-filter-select {
     flex: 1;
     min-width: 130px;
@@ -381,7 +382,7 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
-  padding: 14px;
+  padding: 10px;
   box-shadow: var(--shadow-xs);
   overflow-x: auto;
 }

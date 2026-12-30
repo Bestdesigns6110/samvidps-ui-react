@@ -44,3 +44,22 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.client-phone-group {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.client-dial-select {
+  padding-right: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .client-phone-group {
+    grid-template-columns: 98px minmax(0, 1fr);
+    gap: 6px;
+  }
+}

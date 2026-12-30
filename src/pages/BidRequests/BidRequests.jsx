@@ -21,6 +21,7 @@ import {
   listBidRequests,
   updateBidRequestApi,
 } from '../../services/bidRequestApi';
+import { COUNTRIES } from '../../utils/constants';
 import { formatDate } from '../../utils/formatters';
 import { StatCard } from '../../components/Cards/StatCard';
 import { DataTable } from '../../components/Tables/DataTable';
@@ -37,6 +38,7 @@ import {
   FormInput,
   FormSelect,
   FormTextarea,
+  SearchableSelect,
 } from '../../components/Forms/FormControls';
 import './BidRequests.css';
 
@@ -119,6 +121,16 @@ export function BidRequests() {
   const [errors, setErrors] = useState({});
   const [modalError, setModalError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const formCountryOptions = useMemo(() => {
+    const list = [...COUNTRIES];
+    const current = String(form.country || '').trim();
+    if (current && !list.some((c) => c.toLowerCase() === current.toLowerCase())) {
+      list.push(current);
+      list.sort((a, b) => a.localeCompare(b));
+    }
+    return list;
+  }, [form.country]);
 
   const hasProjectForBid = useCallback(
     (bid) => String(bid?.project_created ?? '').trim().toLowerCase() === 'yes',
@@ -762,13 +774,18 @@ export function BidRequests() {
               required
               fullWidth
             />
-            <FormInput
+            <SearchableSelect
               label="Country"
               name="country"
               value={form.country}
-              onChange={(e) => setForm({ ...form, country: e.target.value })}
-              placeholder="e.g. United States"
-              maxLength={100}
+              onChange={(e) => {
+                setForm({ ...form, country: e.target.value });
+                if (errors.country) setErrors((prev) => ({ ...prev, country: '' }));
+              }}
+              options={formCountryOptions}
+              placeholder="Select a country"
+              searchPlaceholder="Search countries..."
+              emptyText="No matching countries found"
               error={errors.country}
               required
             />

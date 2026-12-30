@@ -14,6 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { createClientApi, listClients, updateClientApi } from '../../services/clientApi';
+import { COUNTRIES, COUNTRY_DIAL_CODES } from '../../utils/constants';
 import { isValidEmail, isValidPhone } from '../../utils/validators';
 import { StatCard } from '../../components/Cards/StatCard';
 import { DataTable } from '../../components/Tables/DataTable';
@@ -23,17 +24,40 @@ import { Pagination } from '../../components/Tables/Pagination';
 import { Avatar } from '../../components/Common/Avatar';
 import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { Modal } from '../../components/Modals/Modal';
-import { FormInput, FormTextarea } from '../../components/Forms/FormControls';
+import { FormInput, FormTextarea, SearchableSelect } from '../../components/Forms/FormControls';
 import './Clients.css';
 
 const EMPTY_FORM = {
   client_name: '',
+  dialCode: '+91',
   contact_number: '',
   email: '',
   address: '',
   country: '',
   remarks: '',
 };
+
+const UNIQUE_DIAL_CODES = Array.from(
+  new Map(COUNTRY_DIAL_CODES.map((item) => [item.code, item])).values()
+);
+
+function parsePhoneWithDialCode(rawPhone = '') {
+  const trimmed = String(rawPhone || '').trim();
+  if (!trimmed) return { dialCode: '+91', localNumber: '' };
+  if (trimmed.startsWith('+')) {
+    const sorted = [...UNIQUE_DIAL_CODES].sort((a, b) => b.code.length - a.code.length);
+    const match = sorted.find(
+      (item) => trimmed === item.code || trimmed.startsWith(`${item.code} `) || trimmed.startsWith(`${item.code}-`)
+    );
+    if (match) {
+      return {
+        dialCode: match.code,
+        localNumber: trimmed.slice(match.code.length).replace(/^[\s-]+/, '').trim(),
+      };
+    }
+  }
+  return { dialCode: '+91', localNumber: trimmed };
+}
 
 export function Clients() {
   const { currentUser } = useAuth();
@@ -124,6 +148,16 @@ export function Clients() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [rows, countryFilter]);
 
+  const formCountryOptions = useMemo(() => {
+    const list = [...COUNTRIES];
+    const current = String(form.country || '').trim();
+    if (current && !list.some((c) => c.toLowerCase() === current.toLowerCase())) {
+      list.push(current);
+      list.sort((a, b) => a.localeCompare(b));
+    }
+    return list;
+  }, [form.country]);
+
   const stats = useMemo(() => {
     if (apiStats) {
       return {
@@ -170,10 +204,12 @@ export function Clients() {
   };
 
   const openEditModal = (client) => {
+    const parsedPhone = parsePhoneWithDialCode(client.contact_number);
     setEditingClient(client);
     setForm({
       client_name: client.client_name || '',
-      contact_number: client.contact_number || '',
+      dialCode: parsedPhone.dialCode,
+      contact_number: parsedPhone.localNumber,
       email: client.email || '',
       address: client.address || '',
       country: client.country || '',
@@ -186,9 +222,16 @@ export function Clients() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const localNumber = form.contact_number.trim();
+    const fullContactNumber = localNumber
+      ? localNumber.startsWith('+')
+        ? localNumber
+        : `${form.dialCode} ${localNumber}`
+      : '';
+
     const nextErrors = {};
     if (!form.client_name.trim()) nextErrors.client_name = 'Client name is required.';
-    if (!isValidPhone(form.contact_number)) {
+    if (!localNumber || !isValidPhone(fullContactNumber)) {
       nextErrors.contact_number = 'Enter a valid contact number.';
     }
     if (!isValidEmail(form.email)) nextErrors.email = 'Enter a valid email address.';
@@ -204,7 +247,7 @@ export function Clients() {
 
     const payload = {
       client_name: form.client_name.trim(),
-      contact_number: form.contact_number.trim(),
+      contact_number: fullContactNumber,
       email: form.email.trim(),
       address: form.address.trim() || null,
       country: form.country.trim(),
@@ -480,15 +523,49 @@ export function Clients() {
               error={errors.client_name}
               required
             />
-            <FormInput
-              label="Contact Number"
-              name="contact_number"
-              value={form.contact_number}
-              onChange={(e) => setForm({ ...form, contact_number: e.target.value })}
-              placeholder="+1 555 234 5678"
-              error={errors.contact_number}
-              required
-            />
+            <div className="form-group">
+              <label className="form-label" htmlFor="contact_number">
+                Contact Number <span className="form-required">*</span>
+              </label>
+              <div className="client-phone-group">
+                <select
+                  name="dialCode"
+                  className="form-control client-dial-select"
+                  value={form.dialCode}
+                  onChange={(e) => {
+                    setForm({ ...form, dialCode: e.target.value });
+                    if (errors.contact_number) {
+                      setErrors((prev) => ({ ...prev, contact_number: '' }));
+                    }
+                  }}
+                  aria-label="Country dial code"
+                >
+                  {UNIQUE_DIAL_CODES.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.code}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  id="contact_number"
+                  name="contact_number"
+                  type="tel"
+                  className={`form-control ${errors.contact_number ? 'has-error' : ''}`}
+                  value={form.contact_number}
+                  onChange={(e) => {
+                    setForm({ ...form, contact_number: e.target.value });
+                    if (errors.contact_number) {
+                      setErrors((prev) => ({ ...prev, contact_number: '' }));
+                    }
+                  }}
+                  placeholder="98765 43210"
+                  required
+                />
+              </div>
+              {errors.contact_number && (
+                <span className="form-error">{errors.contact_number}</span>
+              )}
+            </div>
             <FormInput
               label="Email"
               name="email"
@@ -499,12 +576,26 @@ export function Clients() {
               error={errors.email}
               required
             />
-            <FormInput
+            <SearchableSelect
               label="Country"
               name="country"
               value={form.country}
-              onChange={(e) => setForm({ ...form, country: e.target.value })}
-              placeholder="e.g. United States"
+              onChange={(e) => {
+                const nextCountry = e.target.value;
+                const matched = COUNTRY_DIAL_CODES.find(
+                  (item) => item.country.toLowerCase() === String(nextCountry || '').toLowerCase()
+                );
+                setForm((prev) => ({
+                  ...prev,
+                  country: nextCountry,
+                  ...(matched ? { dialCode: matched.code } : {}),
+                }));
+                if (errors.country) setErrors((prev) => ({ ...prev, country: '' }));
+              }}
+              options={formCountryOptions}
+              placeholder="Select a country"
+              searchPlaceholder="Search countries..."
+              emptyText="No matching countries found"
               error={errors.country}
               required
             />
