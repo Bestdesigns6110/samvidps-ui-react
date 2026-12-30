@@ -263,10 +263,18 @@ export function Employees() {
     setPage(1);
   };
 
+  const isCeoRoleObj = (r) => {
+    if (!r) return false;
+    return (
+      String(r.systemType || '').trim().toLowerCase() === 'ceo' ||
+      String(r.name || '').trim().toLowerCase() === 'ceo'
+    );
+  };
+
   const openCreateModal = () => {
     const defaultRole =
-      effectiveRoles.find((r) => r.status === 'Active' && isEmployeeRoleObj(r)) ||
-      effectiveRoles.find((r) => r.status === 'Active');
+      effectiveRoles.find((r) => r.status === 'Active' && !isCeoRoleObj(r) && isEmployeeRoleObj(r)) ||
+      effectiveRoles.find((r) => r.status === 'Active' && !isCeoRoleObj(r));
     setEditingEmp(null);
     setForm({
       ...EMPTY_FORM,
@@ -793,7 +801,10 @@ export function Employees() {
               hint={rolesError || undefined}
               onChange={(e) => setForm((prev) => ({ ...prev, roleId: e.target.value }))}
               options={effectiveRoles
-                .filter((r) => r.status === 'Active' || r.id === form.roleId)
+                .filter(
+                  (r) =>
+                    (r.status === 'Active' && !isCeoRoleObj(r)) || r.id === form.roleId
+                )
                 .map((r) => ({
                   value: r.id,
                   label: r.systemType ? `${r.name}` : r.name,

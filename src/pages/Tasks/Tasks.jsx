@@ -55,7 +55,16 @@ import {
 } from '../../components/Forms/FormControls';
 import './Tasks.css';
 
+function getTodayDateStr() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function Tasks() {
+  const todayStr = getTodayDateStr();
   const { currentUser, roleType } = useAuth();
   const isLead = roleType === 'lead';
   const isExec = roleType === 'ceo' || roleType === 'admin';
@@ -445,6 +454,7 @@ export function Tasks() {
   };
 
   const openCreateModal = (defaultStatus = 'Pending') => {
+    const today = getTodayDateStr();
     const firstProj = visibleProjects[0];
     const firstEmp = firstProj ? getAssignedEmployeesForProject(firstProj.id)[0] : null;
     setEditingTask(null);
@@ -455,8 +465,8 @@ export function Tasks() {
       packageId: '',
       activityId: '',
       assignedTo: firstEmp ? String(firstEmp.id) : '',
-      startDate: todayIso(),
-      dueDate: '2027-01-15',
+      startDate: today,
+      dueDate: today,
       priority: 'High',
       status: defaultStatus,
       estimatedHours: 8,
@@ -504,6 +514,15 @@ export function Tasks() {
     if (!form.assignedTo) nextErrors.assignedTo = 'Assign an employee.';
     if (!form.startDate) nextErrors.startDate = 'Start date is required.';
     if (!form.dueDate) nextErrors.dueDate = 'Due date is required.';
+    if (!editingTask) {
+      const today = getTodayDateStr();
+      if (form.startDate && form.startDate < today) {
+        nextErrors.startDate = 'Start date must be today or a future date.';
+      }
+      if (form.dueDate && form.dueDate < today) {
+        nextErrors.dueDate = 'Due date must be today or a future date.';
+      }
+    }
     if (form.startDate && form.dueDate && form.dueDate < form.startDate) {
       nextErrors.dueDate = 'Due date must be on or after start date.';
     }
@@ -1419,7 +1438,19 @@ export function Tasks() {
             label="Start Date"
             name="startDate"
             value={form.startDate}
-            onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+            min={editingTask ? undefined : todayStr}
+            onChange={(e) => {
+              const nextStart = e.target.value;
+              setForm((prev) => ({
+                ...prev,
+                startDate: nextStart,
+                dueDate:
+                  prev.dueDate && nextStart && prev.dueDate < nextStart
+                    ? nextStart
+                    : prev.dueDate,
+              }));
+              setErrors((prev) => ({ ...prev, startDate: undefined }));
+            }}
             error={errors.startDate}
             required
           />
@@ -1427,7 +1458,17 @@ export function Tasks() {
             label="Due Date"
             name="dueDate"
             value={form.dueDate}
-            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+            min={
+              editingTask
+                ? form.startDate || undefined
+                : form.startDate && form.startDate > todayStr
+                  ? form.startDate
+                  : todayStr
+            }
+            onChange={(e) => {
+              setForm({ ...form, dueDate: e.target.value });
+              setErrors((prev) => ({ ...prev, dueDate: undefined }));
+            }}
             error={errors.dueDate}
             required
           />

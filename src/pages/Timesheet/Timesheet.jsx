@@ -1,31 +1,24 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  Calendar,
   CalendarDays,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
-  Clock,
-  Hourglass,
   Palmtree,
-  Plus,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { useToast } from '../../context/ToastContext';
-import {
-  REFERENCE_TODAY,
-  TASK_STATUS_COLORS,
-  TASK_STATUSES,
-} from '../../utils/constants';
+import { listEmployees } from '../../services/employeeApi';
+import { listTasks } from '../../services/taskApi';
+import { TASK_STATUS_COLORS, TASK_STATUSES } from '../../utils/constants';
 import { formatDate } from '../../utils/formatters';
-import { StatCard } from '../../components/Cards/StatCard';
 import { StatusBadge } from '../../components/Common/StatusBadge';
+import { EmptyState } from '../../components/Common/EmptyState';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { Modal } from '../../components/Modals/Modal';
-import {
-  FormInput,
-  FormSelect,
-  FormTextarea,
-} from '../../components/Forms/FormControls';
 import './Timesheet.css';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -34,89 +27,186 @@ function pad2(n) {
   return String(n).padStart(2, '0');
 }
 
+function toIsoDate(dateObj) {
+  return `${dateObj.getFullYear()}-${pad2(dateObj.getMonth() + 1)}-${pad2(dateObj.getDate())}`;
+}
+
+function parseIsoDate(isoStr) {
+  const [y, m, d] = String(isoStr).split('T')[0].split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function addDays(isoStr, days) {
+  const dt = parseIsoDate(isoStr);
+  dt.setDate(dt.getDate() + days);
+  return toIsoDate(dt);
+}
+
+function getTodayDateStr() {
+  return toIsoDate(new Date());
+}
+
+function getWeekDates(anchorIso) {
+  const dt = parseIsoDate(anchorIso);
+  const start = new Date(dt);
+  start.setDate(dt.getDate() - dt.getDay()); // Sunday start
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    return toIsoDate(d);
+  });
+}
+
+function getTaskStartIso(task) {
+  return String(task?.startDate || '').split('T')[0];
+}
+
 export function Timesheet() {
   const { currentUser, roleType } = useAuth();
-  const {
-    timesheets,
-    employees,
-    projects,
-    tasks,
-    leaves,
-    addTimesheetEntry,
-    getSupervisorTeamIds,
-  } = useData();
-  const { toast } = useToast();
+  const { employees, leaves, getSupervisorTeamIds } = useData();
 
+  const todayStr = getTodayDateStr();
   const canSwitchEmployee = roleType !== 'employee';
-  const selectableEmployees = useMemo(() => {
-    if (roleType === 'employee') return currentUser ? [currentUser] : [];
-    if (roleType === 'lead' && currentUser) {
-      const teamIds = new Set(getSupervisorTeamIds(currentUser.id));
-      return employees.filter((e) => teamIds.has(e.id));
-    }
-    return employees.filter((e) => e.roleType === 'employee' || e.roleType === 'lead');
-  }, [roleType, currentUser, employees, getSupervisorTeamIds]);
 
+  const [apiEmployees, setApiEmployees] = useState([]);
   const [selectedEmpId, setSelectedEmpId] = useState(
-    roleType === 'employee' ? currentUser?.id : 'EMP003'
+    roleType === 'employee' ? currentUser?.id || '' : ''
   );
 
-  // Start on December 2026 matching REFERENCE_TODAY
-  const [year, setYear] = useState(2026);
-  const [month, setMonth] = useState(11); // 0-indexed (11 = December)
-
-  const [viewMode, setViewMode] = useState('month'); // 'month' | 'date-wise'
-  const [dateWiseFilter, setDateWiseFilter] = useState('all'); // 'all' | 'activity' | 'logged'
+  // Calendar view: 'month' | 'week' | 'day'
+  const [viewMode, setViewMode] = useState('week');
+  const [focusDate, setFocusDate] = useState(todayStr);
   const [statusFilter, setStatusFilter] = useState('All');
-  const [highlightedDate, setHighlightedDate] = useState(REFERENCE_TODAY);
-  const dateRowRefs = useRef({});
+
+  const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [selectedDate, setSelectedDate] = useState(null);
-  const [logOpen, setLogOpen] = useState(false);
-  const [logDate, setLogDate] = useState(null);
-  const [logForm, setLogForm] = useState({
-    taskId: '',
-    hours: '2',
-    status: 'In Progress',
-    workDescription: '',
-  });
+
+  const reloadTasks = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  // Load employees for CEO / Admin / Lead dropdown
+  useEffect(() => {
+    if (!canSwitchEmployee) return undefined;
+    const controller = new AbortController();
+    let active = true;
+    listEmployees(
+      { status: 'Active', page: 1, pageSize: 1000, sortBy: 'fullName', sortOrder: 'asc' },
+      { signal: controller.signal }
+    )
+      .then((res) => {
+        if (!active) return;
+        setApiEmployees(res.items || []);
+      })
+      .catch(() => {
+        // Fallback to DataContext employees if API call fails
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [canSwitchEmployee]);
+
+  const selectableEmployees = useMemo(() => {
+    if (!canSwitchEmployee) return currentUser ? [currentUser] : [];
+    const source = apiEmployees.length > 0 ? apiEmployees : employees;
+    if (roleType === 'lead' && currentUser) {
+      const teamIds = new Set(getSupervisorTeamIds(currentUser.id).map(String));
+      const filtered = source.filter((e) => teamIds.has(String(e.id)));
+      return filtered.length > 0 ? filtered : source;
+    }
+    return source.filter((e) => e.roleType === 'employee' || e.roleType === 'lead' || !e.roleType);
+  }, [canSwitchEmployee, apiEmployees, employees, roleType, currentUser, getSupervisorTeamIds]);
 
   const activeEmpId = canSwitchEmployee
-    ? selectedEmpId || selectableEmployees[0]?.id || 'EMP003'
-    : currentUser?.id;
+    ? selectedEmpId || selectableEmployees[0]?.id || ''
+    : currentUser?.id || '';
 
-  const monthKey = `${year}-${pad2(month + 1)}`;
-  const monthLabel = new Date(year, month, 1).toLocaleString('en-US', {
-    month: 'long',
-    year: 'numeric',
-  });
+  // Fetch employee activities from API
+  useEffect(() => {
+    if (!activeEmpId) {
+      setTasks([]);
+      setLoading(false);
+      return undefined;
+    }
 
-  const employeeEntries = useMemo(
-    () =>
-      timesheets.filter(
-        (ts) => ts.employeeId === activeEmpId && ts.date.startsWith(monthKey)
-      ),
-    [timesheets, activeEmpId, monthKey]
-  );
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadActivities() {
+      setLoading(true);
+      setApiError('');
+      try {
+        const res = await listTasks(
+          {
+            assignedTo: activeEmpId,
+            isActive: 'true',
+            page: 1,
+            pageSize: 1000,
+            sortBy: 'startDate',
+            sortOrder: 'asc',
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        const items = (res.items || []).filter(
+          (t) =>
+            t.isActive !== false &&
+            String(t.assignedTo || '') === String(activeEmpId)
+        );
+        setTasks(items);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setApiError(err?.message || 'Failed to load activities.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadActivities();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [activeEmpId, refreshKey]);
+
+  const filteredTasks = useMemo(() => {
+    if (statusFilter === 'All') return tasks;
+    return tasks.filter((t) => t.status === statusFilter);
+  }, [tasks, statusFilter]);
+
+  // Group activities strictly by task startDate
+  const tasksByStartDate = useMemo(() => {
+    const map = {};
+    filteredTasks.forEach((t) => {
+      const key = getTaskStartIso(t);
+      if (!key) return;
+      if (!map[key]) map[key] = [];
+      map[key].push(t);
+    });
+    return map;
+  }, [filteredTasks]);
 
   const approvedLeavesForEmp = useMemo(
-    () => leaves.filter((l) => l.employeeId === activeEmpId && l.status === 'Approved'),
+    () =>
+      leaves.filter(
+        (l) => String(l.employeeId) === String(activeEmpId) && l.status === 'Approved'
+      ),
     [leaves, activeEmpId]
   );
 
   const isDateOnApprovedLeave = (isoDate) =>
     approvedLeavesForEmp.find((l) => isoDate >= l.fromDate && isoDate <= l.toDate) || null;
 
-  const entriesByDate = useMemo(() => {
-    const map = {};
-    employeeEntries.forEach((e) => {
-      if (!map[e.date]) map[e.date] = [];
-      map[e.date].push(e);
-    });
-    return map;
-  }, [employeeEntries]);
+  const focusDateObj = parseIsoDate(focusDate);
+  const year = focusDateObj.getFullYear();
+  const month = focusDateObj.getMonth();
 
-  // Calendar Grid cells
+  // Month grid cells
   const calendarCells = useMemo(() => {
     const firstDay = new Date(year, month, 1).getDay();
     const totalDays = new Date(year, month + 1, 0).getDate();
@@ -129,153 +219,68 @@ export function Timesheet() {
     return cells;
   }, [year, month]);
 
-  const monthlyStats = useMemo(() => {
-    const totalHours = employeeEntries.reduce((s, e) => s + Number(e.hours || 0), 0);
-    const activeDays = Object.keys(entriesByDate).length;
-    const leaveDays = calendarCells.filter((d) => d && isDateOnApprovedLeave(d)).length;
-    return {
-      totalHours: Number(totalHours.toFixed(1)),
-      activeDays,
-      avgHours: activeDays > 0 ? Number((totalHours / activeDays).toFixed(1)) : 0,
-      leaveDays,
-    };
-  }, [employeeEntries, entriesByDate, calendarCells, approvedLeavesForEmp]);
+  const weekDates = useMemo(() => getWeekDates(focusDate), [focusDate]);
 
-  const goPrevMonth = () => {
-    if (month === 0) {
-      setYear((y) => y - 1);
-      setMonth(11);
-    } else {
-      setMonth((m) => m - 1);
-    }
-  };
-
-  const goNextMonth = () => {
-    if (month === 11) {
-      setYear((y) => y + 1);
-      setMonth(0);
-    } else {
-      setMonth((m) => m + 1);
-    }
-  };
-
-  // All ISO dates in the selected month for Date-Wise Calendar
-  const monthDates = useMemo(() => {
-    const totalDays = new Date(year, month + 1, 0).getDate();
-    const dates = [];
-    for (let d = 1; d <= totalDays; d += 1) {
-      dates.push(`${year}-${pad2(month + 1)}-${pad2(d)}`);
-    }
-    return dates;
-  }, [year, month]);
-
-  const dateWiseRows = useMemo(() => {
-    return monthDates
-      .map((isoDate) => {
-        const dt = new Date(`${isoDate}T00:00:00`);
-        const dayOfWeek = dt.getDay();
-        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-        const rawEntries = entriesByDate[isoDate] || [];
-        const entries =
-          statusFilter === 'All'
-            ? rawEntries
-            : rawEntries.filter((e) => e.status === statusFilter);
-        const totalHrs = entries.reduce((s, e) => s + Number(e.hours || 0), 0);
-        const leaveObj = isDateOnApprovedLeave(isoDate);
-        return {
-          isoDate,
-          dayNum: pad2(dt.getDate()),
-          weekdayShort: dt.toLocaleString('en-US', { weekday: 'short' }),
-          monthShort: dt.toLocaleString('en-US', { month: 'short' }),
-          isWeekend,
-          isToday: isoDate === REFERENCE_TODAY,
-          entries,
-          totalHrs: Number(totalHrs.toFixed(1)),
-          leaveObj,
-        };
-      })
-      .filter((row) => {
-        if (dateWiseFilter === 'logged') return row.entries.length > 0;
-        if (dateWiseFilter === 'activity') return row.entries.length > 0 || Boolean(row.leaveObj);
-        if (statusFilter !== 'All') return row.entries.length > 0;
-        return true;
+  // Period heading label
+  const periodLabel = useMemo(() => {
+    if (viewMode === 'month') {
+      return new Date(year, month, 1).toLocaleString('en-US', {
+        month: 'long',
+        year: 'numeric',
       });
-  }, [monthDates, entriesByDate, statusFilter, dateWiseFilter, approvedLeavesForEmp]);
-
-  const handleJumpToDate = (isoDate) => {
-    if (!isoDate) return;
-    const [yStr, mStr] = isoDate.split('-');
-    const targetYear = Number(yStr);
-    const targetMonth = Number(mStr) - 1;
-    if (!Number.isNaN(targetYear) && !Number.isNaN(targetMonth)) {
-      setYear(targetYear);
-      setMonth(targetMonth);
     }
-    setHighlightedDate(isoDate);
-    setDateWiseFilter('all');
-    setStatusFilter('All');
-    setTimeout(() => {
-      const el = dateRowRefs.current[isoDate];
-      if (el && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 60);
+    if (viewMode === 'week') {
+      const start = parseIsoDate(weekDates[0]);
+      const end = parseIsoDate(weekDates[6]);
+      const startStr = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const endStr = end.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+      return `${startStr} – ${endStr}`;
+    }
+    return parseIsoDate(focusDate).toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }, [viewMode, year, month, weekDates, focusDate]);
+
+  const goPrev = () => {
+    if (viewMode === 'month') {
+      const prev = new Date(year, month - 1, 1);
+      setFocusDate(toIsoDate(prev));
+    } else if (viewMode === 'week') {
+      setFocusDate(addDays(focusDate, -7));
+    } else {
+      setFocusDate(addDays(focusDate, -1));
+    }
+  };
+
+  const goNext = () => {
+    if (viewMode === 'month') {
+      const next = new Date(year, month + 1, 1);
+      setFocusDate(toIsoDate(next));
+    } else if (viewMode === 'week') {
+      setFocusDate(addDays(focusDate, 7));
+    } else {
+      setFocusDate(addDays(focusDate, 1));
+    }
   };
 
   const goToday = () => {
-    setYear(2026);
-    setMonth(11);
-    setHighlightedDate(REFERENCE_TODAY);
-    setTimeout(() => {
-      const el = dateRowRefs.current[REFERENCE_TODAY];
-      if (el && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 60);
+    setFocusDate(todayStr);
   };
 
-  const employeeTasks = useMemo(
-    () => tasks.filter((t) => t.assignedTo === activeEmpId && t.isActive !== false),
-    [tasks, activeEmpId]
-  );
+  const dayModalTasks = selectedDate ? tasksByStartDate[selectedDate] || [] : [];
+  const dayModalLeave = selectedDate ? isDateOnApprovedLeave(selectedDate) : null;
+  const dayModalHours = dayModalTasks.reduce((s, t) => s + Number(t.actualHours || 0), 0);
 
-  const handleOpenAddLog = (targetDate) => {
-    const chosenDate = typeof targetDate === 'string' ? targetDate : selectedDate;
-    if (!chosenDate) return;
-    setLogDate(chosenDate);
-    setLogForm({
-      taskId: employeeTasks[0]?.id || '',
-      hours: '2',
-      status: 'In Progress',
-      workDescription: '',
-    });
-    setLogOpen(true);
-  };
-
-  const handleAddLog = (e) => {
-    e.preventDefault();
-    const targetDate = logDate || selectedDate;
-    if (!targetDate || !logForm.workDescription.trim()) return;
-    const taskObj = tasks.find((t) => t.id === logForm.taskId);
-    addTimesheetEntry(
-      {
-        date: targetDate,
-        taskId: taskObj?.id || 'CUSTOM',
-        projectId: taskObj?.projectId || 'PRJ001',
-        taskTitle: taskObj?.title || 'General Project Activity',
-        workDescription: logForm.workDescription.trim(),
-        hours: Number(logForm.hours) || 1,
-        status: logForm.status,
-      },
-      activeEmpId
-    );
-    toast.success(`Logged ${logForm.hours}h on ${formatDate(targetDate)}.`);
-    setLogOpen(false);
-  };
-
-  const dayEntries = selectedDate ? entriesByDate[selectedDate] || [] : [];
-  const dayLeave = selectedDate ? isDateOnApprovedLeave(selectedDate) : null;
-  const dayTotal = dayEntries.reduce((s, e) => s + Number(e.hours || 0), 0);
+  const dayViewTasks = tasksByStartDate[focusDate] || [];
+  const dayViewLeave = isDateOnApprovedLeave(focusDate);
+  const dayViewHours = dayViewTasks.reduce((s, t) => s + Number(t.actualHours || 0), 0);
 
   return (
     <div className="flex-col gap-5 animate-fade">
@@ -283,12 +288,11 @@ export function Timesheet() {
         <div className="page-header-left">
           <h1 className="page-title">Timesheet Calendar</h1>
           <p className="page-subtitle">
-            Browse date-wise task logs or switch to the monthly grid to inspect working hours,
-            project details, and approved leave indicators.
+            View all assigned activities by start date in Month, Week, or Day calendar view.
           </p>
         </div>
-        {canSwitchEmployee && (
-          <div className="page-header-actions">
+        <div className="page-header-actions">
+          {canSwitchEmployee && (
             <select
               className="filter-select"
               style={{ height: 38, minWidth: 220 }}
@@ -302,27 +306,64 @@ export function Timesheet() {
                 </option>
               ))}
             </select>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={reloadTasks}
+            disabled={loading}
+            title="Refresh activities"
+          >
+            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {apiError && (
+        <div
+          className="panel"
+          style={{
+            padding: '12px 16px',
+            borderColor: 'rgba(239, 68, 68, 0.35)',
+            background: '#fef2f2',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div className="flex items-center gap-2" style={{ color: '#b91c1c', fontSize: 13.5 }}>
+            <AlertCircle size={16} />
+            <span>{apiError}</span>
           </div>
-        )}
-      </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reloadTasks}>
+            Retry
+          </button>
+        </div>
+      )}
 
-      {/* KPI Summary */}
-      <div className="grid-kpi-4">
-        <StatCard label="Monthly Total Hours" value={`${monthlyStats.totalHours}h`} icon={Hourglass} tone="blue" hint={monthLabel} />
-        <StatCard label="Days Logged" value={monthlyStats.activeDays} icon={CalendarDays} tone="purple" hint="Active working days" />
-        <StatCard label="Avg Daily Hours" value={`${monthlyStats.avgHours}h`} icon={Clock} tone="sky" hint="Per logged day" />
-        <StatCard label="Approved Leave Days" value={monthlyStats.leaveDays} icon={Palmtree} tone="green" hint="In selected month" />
-      </div>
-
-      {/* Controls & Status Color Legend */}
+      {/* Navigation, View Toggle & Status Legend */}
       <div className="panel panel-padded">
         <div className="ts-header-bar">
           <div className="ts-month-nav">
-            <button type="button" className="btn btn-secondary btn-icon" onClick={goPrevMonth} aria-label="Previous month">
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              onClick={goPrev}
+              aria-label={`Previous ${viewMode}`}
+            >
               <ChevronLeft size={18} />
             </button>
-            <span className="ts-month-title">{monthLabel}</span>
-            <button type="button" className="btn btn-secondary btn-icon" onClick={goNextMonth} aria-label="Next month">
+            <span className="ts-month-title" style={{ minWidth: 210 }}>
+              {periodLabel}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              onClick={goNext}
+              aria-label={`Next ${viewMode}`}
+            >
               <ChevronRight size={18} />
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={goToday}>
@@ -337,15 +378,23 @@ export function Timesheet() {
               onClick={() => setViewMode('month')}
             >
               <CalendarDays size={15} />
-              Calendar View
+              Month
             </button>
             <button
               type="button"
-              className={`ts-view-btn ${viewMode === 'date-wise' ? 'active' : ''}`}
-              onClick={() => setViewMode('date-wise')}
+              className={`ts-view-btn ${viewMode === 'week' ? 'active' : ''}`}
+              onClick={() => setViewMode('week')}
             >
               <CalendarRange size={15} />
-              Date-Wise List
+              Week
+            </button>
+            <button
+              type="button"
+              className={`ts-view-btn ${viewMode === 'day' ? 'active' : ''}`}
+              onClick={() => setViewMode('day')}
+            >
+              <Calendar size={15} />
+              Day
             </button>
           </div>
         </div>
@@ -368,253 +417,246 @@ export function Timesheet() {
             <input
               type="date"
               className="filter-select ts-date-jump"
-              value={highlightedDate || ''}
-              onChange={(e) => handleJumpToDate(e.target.value)}
+              value={focusDate}
+              onChange={(e) => {
+                if (e.target.value) setFocusDate(e.target.value);
+              }}
               aria-label="Jump to date"
               title="Jump to date"
             />
-            {viewMode === 'date-wise' && (
-              <>
-                <select
-                  className="filter-select ts-filter-select"
-                  value={dateWiseFilter}
-                  onChange={(e) => setDateWiseFilter(e.target.value)}
-                  aria-label="Filter dates"
-                >
-                  <option value="all">All Dates</option>
-                  <option value="activity">Logged & Leave</option>
-                  <option value="logged">Logged Only</option>
-                </select>
-                <select
-                  className="filter-select ts-filter-select"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  aria-label="Filter by task status"
-                >
-                  <option value="All">All Statuses</option>
-                  {TASK_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
+            <select
+              className="filter-select ts-filter-select"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by task status"
+            >
+              <option value="All">All Statuses</option>
+              {TASK_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </div>
 
-      {/* Date-Wise Calendar View */}
-      {viewMode === 'date-wise' ? (
-        <div className="ts-datewise-list">
-          {dateWiseRows.length === 0 ? (
-            <div className="panel panel-padded ts-datewise-empty">
-              <p className="text-muted">No dates match the selected filters in {monthLabel}.</p>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setDateWiseFilter('all');
-                  setStatusFilter('All');
-                }}
-              >
-                Reset Filters
-              </button>
+      {/* Calendar Body */}
+      {loading ? (
+        <div className="panel panel-padded">
+          <LoadingSkeleton variant="table" count={5} />
+        </div>
+      ) : viewMode === 'day' ? (
+        /* Day-Wise Calendar View */
+        <div className="ts-calendar-wrap ts-day-view">
+          <div className="ts-day-head">
+            <div>
+              <div className="ts-day-title">{periodLabel}</div>
+              <div className="person-cell-sub">
+                {dayViewTasks.length}{' '}
+                {dayViewTasks.length === 1 ? 'activity' : 'activities'} starting on this date
+                {dayViewHours > 0 ? ` • ${dayViewHours.toFixed(1)}h logged` : ''}
+              </div>
             </div>
-          ) : (
-            dateWiseRows.map((row) => {
-              const pct = Math.min(100, Math.round((row.totalHrs / 8) * 100));
-              const isHighlighted = highlightedDate === row.isoDate;
-              return (
-                <div
-                  key={row.isoDate}
-                  ref={(el) => {
-                    dateRowRefs.current[row.isoDate] = el;
-                  }}
-                  className={[
-                    'ts-dw-row',
-                    row.isToday ? 'today' : '',
-                    row.isWeekend ? 'weekend' : '',
-                    row.leaveObj ? 'on-leave' : '',
-                    isHighlighted ? 'highlighted' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  <button
-                    type="button"
-                    className="ts-dw-date-col"
-                    onClick={() => setSelectedDate(row.isoDate)}
-                    title={`Open details for ${formatDate(row.isoDate)}`}
+            {focusDate === todayStr && <span className="ts-dw-tag today">Today</span>}
+          </div>
+
+          <div className="ts-day-body">
+            {dayViewLeave && (
+              <div className="ts-dw-leave-banner" style={{ marginBottom: 12 }}>
+                <Palmtree size={15} />
+                <span>
+                  <strong>Approved {dayViewLeave.leaveType}</strong> — {dayViewLeave.reason}
+                </span>
+              </div>
+            )}
+
+            {dayViewTasks.length === 0 ? (
+              <EmptyState
+                icon={Calendar}
+                title="No activities scheduled"
+                description="No activities have this start date."
+              />
+            ) : (
+              <div className="ts-dw-entries">
+                {dayViewTasks.map((t) => (
+                  <div
+                    key={t.id}
+                    className="ts-dw-entry"
+                    style={{
+                      borderLeftColor: TASK_STATUS_COLORS[t.status] || '#64748B',
+                    }}
+                    onClick={() => setSelectedDate(focusDate)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedDate(focusDate);
+                      }
+                    }}
                   >
-                    <span className="ts-dw-weekday">{row.weekdayShort}</span>
-                    <span className="ts-dw-day">{row.dayNum}</span>
-                    <span className="ts-dw-month">{row.monthShort}</span>
-                    {row.isToday && <span className="ts-dw-tag today">Today</span>}
-                    {!row.isToday && row.isWeekend && (
-                      <span className="ts-dw-tag weekend">Weekend</span>
-                    )}
-                  </button>
-
-                  <div className="ts-dw-body">
-                    <div className="ts-dw-head">
-                      <div className="ts-dw-summary">
-                        <span className="ts-dw-hours">{row.totalHrs.toFixed(1)}h</span>
-                        <div className="ts-dw-progress" title={`${pct}% of 8h day`}>
-                          <div
-                            className="ts-dw-progress-bar"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <span className="ts-dw-count">
-                          {row.entries.length}{' '}
-                          {row.entries.length === 1 ? 'task entry' : 'task entries'}
+                    <div className="ts-dw-entry-top">
+                      <span className="ts-dw-entry-title">{t.activityName || t.title}</span>
+                      <div className="ts-dw-entry-meta">
+                        <StatusBadge status={t.status} />
+                        <span className="mono-id">
+                          {t.actualHours ?? 0}h / {t.estimatedHours ?? 0}h
                         </span>
-                      </div>
-
-                      <div className="ts-dw-actions">
-                        {roleType === 'employee' && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => handleOpenAddLog(row.isoDate)}
-                          >
-                            <Plus size={14} />
-                            Log Work
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => setSelectedDate(row.isoDate)}
-                        >
-                          Details
-                        </button>
                       </div>
                     </div>
+                    <div className="ts-dw-entry-sub">
+                      <span className="person-cell-sub">
+                        {[
+                          t.taskCode || t.id,
+                          t.projectName || t.projectCode || t.projectId,
+                          t.packageName,
+                          t.dueDate ? `Due ${formatDate(t.dueDate)}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </span>
+                      {t.description && (
+                        <span className="ts-dw-entry-desc">{t.description}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : viewMode === 'week' ? (
+        /* Weekly Calendar Grid */
+        <div className="ts-calendar-wrap">
+          <div className="ts-week-grid">
+            {weekDates.map((isoDate, idx) => {
+              const dt = parseIsoDate(isoDate);
+              const dayItems = tasksByStartDate[isoDate] || [];
+              const totalHrs = dayItems.reduce((s, t) => s + Number(t.actualHours || 0), 0);
+              const leaveObj = isDateOnApprovedLeave(isoDate);
+              const isToday = isoDate === todayStr;
+              const isFocused = isoDate === focusDate && !isToday;
 
-                    {row.leaveObj && (
-                      <div className="ts-dw-leave-banner">
-                        <Palmtree size={15} />
-                        <span>
-                          <strong>Approved {row.leaveObj.leaveType}</strong> ({row.leaveObj.id}) —{' '}
-                          {row.leaveObj.reason}
-                        </span>
-                      </div>
+              return (
+                <button
+                  key={isoDate}
+                  type="button"
+                  className={`ts-week-col ${isToday ? 'today' : ''} ${isFocused ? 'highlighted' : ''} ${leaveObj ? 'on-leave' : ''}`}
+                  onClick={() => {
+                    setFocusDate(isoDate);
+                    setSelectedDate(isoDate);
+                  }}
+                >
+                  <div className="ts-week-col-head">
+                    <span className="ts-week-dayname">{WEEKDAYS[idx]}</span>
+                    <span className={`ts-date-num ${isToday ? 'is-today' : ''}`}>
+                      {dt.getDate()}
+                    </span>
+                    <span className="ts-week-month">
+                      {dt.toLocaleString('en-US', { month: 'short' })}
+                    </span>
+                    {totalHrs > 0 && <span className="ts-daily-hours">{totalHrs}h</span>}
+                  </div>
+
+                  <div className="ts-week-col-body">
+                    {leaveObj && (
+                      <span className="ts-leave-pill" title={leaveObj.leaveType}>
+                        Leave: {leaveObj.leaveType.replace(' Leave', '')}
+                      </span>
                     )}
 
-                    {row.entries.length > 0 ? (
-                      <div className="ts-dw-entries">
-                        {row.entries.map((entry) => {
-                          const proj = projects.find((p) => p.id === entry.projectId);
-                          return (
-                            <div
-                              key={entry.id}
-                              className="ts-dw-entry"
-                              style={{
-                                borderLeftColor: TASK_STATUS_COLORS[entry.status] || '#64748B',
-                              }}
-                              onClick={() => setSelectedDate(row.isoDate)}
-                              role="button"
-                              tabIndex={0}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  setSelectedDate(row.isoDate);
-                                }
-                              }}
-                            >
-                              <div className="ts-dw-entry-top">
-                                <span className="ts-dw-entry-title">{entry.taskTitle}</span>
-                                <div className="ts-dw-entry-meta">
-                                  <StatusBadge status={entry.status} />
-                                  <span className="mono-id">{entry.hours}h</span>
-                                </div>
-                              </div>
-                              <div className="ts-dw-entry-sub">
-                                <span className="person-cell-sub">
-                                  {proj ? `${proj.name} (${proj.id})` : entry.projectId}
-                                </span>
-                                <span className="ts-dw-entry-desc">{entry.workDescription}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : !row.leaveObj ? (
-                      <div className="ts-dw-none">
-                        {row.isWeekend
-                          ? 'Weekend — no work logged.'
-                          : 'No task activity recorded on this date.'}
-                      </div>
-                    ) : null}
+                    {dayItems.length === 0 && !leaveObj ? (
+                      <span className="ts-week-empty">—</span>
+                    ) : (
+                      dayItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="ts-week-event"
+                          style={{
+                            borderLeftColor: TASK_STATUS_COLORS[item.status] || '#64748B',
+                          }}
+                          title={`${item.activityName || item.title} (${item.status})`}
+                        >
+                          <div className="ts-week-event-title">
+                            {item.activityName || item.title}
+                          </div>
+                          <div className="ts-week-event-meta">
+                            <span>{item.projectCode || item.projectName || item.projectId}</span>
+                            <span>{item.actualHours ?? 0}h</span>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
-                </div>
+                </button>
               );
-            })
-          )}
+            })}
+          </div>
         </div>
       ) : (
         /* Monthly Calendar Grid */
         <div className="ts-calendar-wrap">
-        <div className="ts-weekdays">
-          {WEEKDAYS.map((wd) => (
-            <div key={wd} className="ts-weekday">
-              {wd}
-            </div>
-          ))}
-        </div>
+          <div className="ts-weekdays">
+            {WEEKDAYS.map((wd) => (
+              <div key={wd} className="ts-weekday">
+                {wd}
+              </div>
+            ))}
+          </div>
 
-        <div className="ts-grid">
-          {calendarCells.map((isoDate, idx) => {
-            if (!isoDate) {
-              return <div key={`empty-${idx}`} className="ts-cell empty" />;
-            }
-            const dayNum = Number(isoDate.split('-')[2]);
-            const dayItems = entriesByDate[isoDate] || [];
-            const totalHrs = dayItems.reduce((s, e) => s + Number(e.hours || 0), 0);
-            const leaveObj = isDateOnApprovedLeave(isoDate);
-            const isToday = isoDate === REFERENCE_TODAY;
-            const isHighlighted = highlightedDate === isoDate && !isToday;
+          <div className="ts-grid">
+            {calendarCells.map((isoDate, idx) => {
+              if (!isoDate) {
+                return <div key={`empty-${idx}`} className="ts-cell empty" />;
+              }
+              const dayNum = Number(isoDate.split('-')[2]);
+              const dayItems = tasksByStartDate[isoDate] || [];
+              const totalHrs = dayItems.reduce((s, t) => s + Number(t.actualHours || 0), 0);
+              const leaveObj = isDateOnApprovedLeave(isoDate);
+              const isToday = isoDate === todayStr;
+              const isFocused = isoDate === focusDate && !isToday;
 
-            return (
-              <button
-                key={isoDate}
-                type="button"
-                className={`ts-cell ${isToday ? 'today' : ''} ${isHighlighted ? 'highlighted' : ''} ${leaveObj ? 'on-leave' : ''}`}
-                onClick={() => {
-                  setHighlightedDate(isoDate);
-                  setSelectedDate(isoDate);
-                }}
-              >
-                <div className="ts-cell-head">
-                  <span className="ts-date-num">{dayNum}</span>
-                  {totalHrs > 0 && <span className="ts-daily-hours">{totalHrs}h</span>}
-                </div>
+              return (
+                <button
+                  key={isoDate}
+                  type="button"
+                  className={`ts-cell ${isToday ? 'today' : ''} ${isFocused ? 'highlighted' : ''} ${leaveObj ? 'on-leave' : ''}`}
+                  onClick={() => {
+                    setFocusDate(isoDate);
+                    setSelectedDate(isoDate);
+                  }}
+                >
+                  <div className="ts-cell-head">
+                    <span className="ts-date-num">{dayNum}</span>
+                    {totalHrs > 0 && <span className="ts-daily-hours">{totalHrs}h</span>}
+                  </div>
 
-                {leaveObj && (
-                  <span className="ts-leave-pill" title={leaveObj.leaveType}>
-                    Leave: {leaveObj.leaveType.replace(' Leave', '')}
-                  </span>
-                )}
+                  {leaveObj && (
+                    <span className="ts-leave-pill" title={leaveObj.leaveType}>
+                      Leave: {leaveObj.leaveType.replace(' Leave', '')}
+                    </span>
+                  )}
 
-                {dayItems.slice(0, 2).map((item) => (
-                  <span
-                    key={item.id}
-                    className="ts-task-chip"
-                    style={{ background: TASK_STATUS_COLORS[item.status] || '#64748B' }}
-                    title={`${item.taskTitle} (${item.hours}h) — ${item.status}`}
-                  >
-                    <span className="ts-task-chip-title">{item.taskTitle}</span>
-                    <span className="ts-task-chip-hr">{item.hours}h</span>
-                  </span>
-                ))}
+                  {dayItems.slice(0, 2).map((item) => (
+                    <span
+                      key={item.id}
+                      className="ts-task-chip"
+                      style={{ background: TASK_STATUS_COLORS[item.status] || '#64748B' }}
+                      title={`${item.activityName || item.title} (${item.actualHours ?? 0}h) — ${item.status}`}
+                    >
+                      <span className="ts-task-chip-title">
+                        {item.activityName || item.title}
+                      </span>
+                      <span className="ts-task-chip-hr">{item.actualHours ?? 0}h</span>
+                    </span>
+                  ))}
 
-                {dayItems.length > 2 && (
-                  <span className="ts-more-pill">+{dayItems.length - 2} more</span>
-                )}
-              </button>
-            );
+                  {dayItems.length > 2 && (
+                    <span className="ts-more-pill">+{dayItems.length - 2} more</span>
+                  )}
+                </button>
+              );
             })}
           </div>
         </div>
@@ -624,23 +666,26 @@ export function Timesheet() {
       <Modal
         isOpen={Boolean(selectedDate)}
         onClose={() => setSelectedDate(null)}
-        title={selectedDate ? `Timesheet — ${formatDate(selectedDate)}` : ''}
+        title={selectedDate ? `Activities — ${formatDate(selectedDate)}` : ''}
         subtitle={
           selectedDate
-            ? `Daily Total: ${dayTotal.toFixed(1)} hr(s) • ${dayEntries.length} task entry(s)`
+            ? `${dayModalTasks.length} ${dayModalTasks.length === 1 ? 'activity' : 'activities'} • ${dayModalHours.toFixed(1)}h logged`
             : ''
         }
         size="md"
         footer={
           <>
-            {roleType === 'employee' && (
+            {selectedDate && viewMode !== 'day' && (
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => handleOpenAddLog(selectedDate)}
+                onClick={() => {
+                  setFocusDate(selectedDate);
+                  setViewMode('day');
+                  setSelectedDate(null);
+                }}
               >
-                <Plus size={15} />
-                Add Work Entry
+                Open Day View
               </button>
             )}
             <button type="button" className="btn btn-primary" onClick={() => setSelectedDate(null)}>
@@ -649,109 +694,62 @@ export function Timesheet() {
           </>
         }
       >
-        {dayLeave && (
+        {dayModalLeave && (
           <div className="info-banner success" style={{ marginBottom: 14 }}>
             <Palmtree size={17} />
             <div>
-              <strong>Approved {dayLeave.leaveType}</strong> ({dayLeave.id}): {dayLeave.reason}
+              <strong>Approved {dayModalLeave.leaveType}</strong>: {dayModalLeave.reason}
             </div>
           </div>
         )}
 
-        {dayEntries.length === 0 ? (
+        {dayModalTasks.length === 0 ? (
           <p className="text-muted" style={{ fontSize: 13.5, padding: '12px 0' }}>
-            No task activity recorded on this date.
+            No activities starting on this date.
           </p>
         ) : (
           <div className="flex-col gap-3">
-            {dayEntries.map((entry) => {
-              const proj = projects.find((p) => p.id === entry.projectId);
-              return (
-                <div
-                  key={entry.id}
-                  className="panel panel-padded"
-                  style={{
-                    borderLeft: `4px solid ${TASK_STATUS_COLORS[entry.status] || '#64748B'}`,
-                    gap: 6,
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="font-semibold" style={{ fontSize: 14 }}>
-                      {entry.taskTitle}
-                    </div>
-                    <span className="mono-id">{entry.hours} hr(s)</span>
+            {dayModalTasks.map((t) => (
+              <div
+                key={t.id}
+                className="panel panel-padded"
+                style={{
+                  borderLeft: `4px solid ${TASK_STATUS_COLORS[t.status] || '#64748B'}`,
+                  gap: 6,
+                }}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="font-semibold" style={{ fontSize: 14 }}>
+                    {t.activityName || t.title}
                   </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="person-cell-sub">
-                      {proj ? `${proj.name} (${proj.id})` : entry.projectId}
-                    </span>
-                    <StatusBadge status={entry.status} />
-                  </div>
-                  <p style={{ fontSize: 13, color: '#334155', lineHeight: 1.55, marginTop: 4 }}>
-                    {entry.workDescription}
-                  </p>
+                  <span className="mono-id">
+                    {t.actualHours ?? 0}h / {t.estimatedHours ?? 0}h
+                  </span>
                 </div>
-              );
-            })}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="person-cell-sub">
+                    {[
+                      t.taskCode || t.id,
+                      t.projectName || t.projectCode || t.projectId,
+                      t.packageName,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </span>
+                  <StatusBadge status={t.status} />
+                </div>
+                <div className="person-cell-sub">
+                  Start: {formatDate(t.startDate)} • Due: {formatDate(t.dueDate)}
+                </div>
+                {t.description && (
+                  <p style={{ fontSize: 13, color: '#334155', lineHeight: 1.55, marginTop: 4 }}>
+                    {t.description}
+                  </p>
+                )}
+              </div>
+            ))}
           </div>
         )}
-      </Modal>
-
-      {/* Quick Add Work Entry Modal */}
-      <Modal
-        isOpen={logOpen}
-        onClose={() => setLogOpen(false)}
-        title={`Add Timesheet Entry — ${formatDate(logDate || selectedDate)}`}
-        size="sm"
-        layer="confirm"
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={() => setLogOpen(false)}>
-              Cancel
-            </button>
-            <button type="submit" form="ts-log-form" className="btn btn-primary">
-              Save Entry
-            </button>
-          </>
-        }
-      >
-        <form id="ts-log-form" onSubmit={handleAddLog} className="flex-col gap-4">
-          <FormSelect
-            label="Task"
-            name="taskId"
-            value={logForm.taskId}
-            onChange={(e) => setLogForm({ ...logForm, taskId: e.target.value })}
-            options={employeeTasks.map((t) => ({ value: t.id, label: `${t.id} — ${t.title}` }))}
-            placeholder="General Activity"
-          />
-          <FormInput
-            label="Working Hours"
-            name="hours"
-            type="number"
-            min="0.5"
-            max="12"
-            step="0.5"
-            value={logForm.hours}
-            onChange={(e) => setLogForm({ ...logForm, hours: e.target.value })}
-            required
-          />
-          <FormSelect
-            label="Task Status"
-            name="status"
-            value={logForm.status}
-            onChange={(e) => setLogForm({ ...logForm, status: e.target.value })}
-            options={TASK_STATUSES}
-            required
-          />
-          <FormTextarea
-            label="Work Description"
-            name="workDescription"
-            value={logForm.workDescription}
-            onChange={(e) => setLogForm({ ...logForm, workDescription: e.target.value })}
-            placeholder="Describe work completed..."
-            required
-          />
-        </form>
       </Modal>
     </div>
   );

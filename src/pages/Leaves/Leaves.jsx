@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   CalendarClock,
   CalendarPlus,
   Check,
@@ -8,6 +9,7 @@ import {
   Clock,
   Eye,
   Paperclip,
+  RefreshCw,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -18,11 +20,19 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import {
+  adminReviewLeaveApi,
+  applyLeaveApi,
+  cancelLeaveApi,
+  leadReviewLeaveApi,
+  listLeaves,
+} from '../../services/leaveApi';
+import { resolveApiUrl } from '../../services/apiClient';
+import {
   DEFAULT_LEAVE_QUOTA,
   LEAVE_STATUSES,
   LEAVE_TYPES,
 } from '../../utils/constants';
-import { calculateDaysInclusive, formatDate, todayIso } from '../../utils/formatters';
+import { calculateDaysInclusive, formatDate } from '../../utils/formatters';
 import { StatCard } from '../../components/Cards/StatCard';
 import { DataTable } from '../../components/Tables/DataTable';
 import { SearchBar } from '../../components/Tables/SearchBar';
@@ -31,6 +41,7 @@ import { Pagination } from '../../components/Tables/Pagination';
 import { StatusBadge } from '../../components/Common/StatusBadge';
 import { Avatar } from '../../components/Common/Avatar';
 import { ProgressBar } from '../../components/Common/ProgressBar';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
 import { Modal } from '../../components/Modals/Modal';
 import { ConfirmDialog } from '../../components/Modals/ConfirmDialog';
 import {
@@ -41,20 +52,21 @@ import {
 } from '../../components/Forms/FormControls';
 import './Leaves.css';
 
+function getTodayDateStr() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function Leaves() {
   const { currentUser, roleType } = useAuth();
-  const {
-    leaves,
-    employees,
-    applyLeave,
-    leadReviewLeave,
-    adminReviewLeave,
-    cancelLeave,
-    getSupervisorTeamIds,
-  } = useData();
+  const { employees } = useData();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const todayStr = getTodayDateStr();
   const isEmployee = roleType === 'employee';
   const isLead = roleType === 'lead';
   const isAdmin = roleType === 'admin';
@@ -62,25 +74,51 @@ export function Leaves() {
 
   const [tab, setTab] = useState(isLead || isAdmin ? 'action' : 'history');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
+  // API state
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [apiStats, setApiStats] = useState(null);
+  const [apiBalances, setApiBalances] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyForm, setApplyForm] = useState({
     leaveType: 'Casual Leave',
-    fromDate: todayIso(),
-    toDate: todayIso(),
+    fromDate: todayStr,
+    toDate: todayStr,
     reason: '',
     documentName: '',
+    documentFile: null,
   });
   const [errors, setErrors] = useState({});
+  const [modalError, setModalError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const [viewingLeave, setViewingLeave] = useState(null);
   const [reviewDialog, setReviewDialog] = useState(null); // { leave, stage: 'lead'|'admin', decision }
   const [reviewerRemarks, setReviewerRemarks] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  const reloadLeaves = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     if (isEmployee && searchParams.get('action') === 'apply') {
@@ -89,74 +127,122 @@ export function Leaves() {
     }
   }, [isEmployee, searchParams, setSearchParams]);
 
-  const myTeamIds = useMemo(
-    () => (isLead && currentUser ? new Set(getSupervisorTeamIds(currentUser.id)) : new Set()),
-    [isLead, currentUser, getSupervisorTeamIds]
+  // Fetch leave applications from backend API
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function fetchLeaves() {
+      setLoading(true);
+      setApiError('');
+      try {
+        const effectiveStatus =
+          tab === 'action'
+            ? isLead
+              ? 'Pending with Lead'
+              : isAdmin
+                ? 'Recommended by Lead'
+                : undefined
+            : statusFilter || undefined;
+
+        const result = await listLeaves(
+          {
+            tab,
+            search: debouncedSearch || undefined,
+            employeeId: isEmployee ? currentUser?.id : undefined,
+            supervisorId: isLead ? currentUser?.id : undefined,
+            leaveType: typeFilter || undefined,
+            status: effectiveStatus,
+            page,
+            pageSize,
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        setRows(result.items || []);
+        setTotalCount(
+          typeof result.total === 'number' ? result.total : (result.items || []).length
+        );
+        setApiStats(result.stats || null);
+        if (result.balances) setApiBalances(result.balances);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setApiError(err?.message || 'Failed to load leave applications.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    fetchLeaves();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    tab,
+    debouncedSearch,
+    typeFilter,
+    statusFilter,
+    isEmployee,
+    isLead,
+    isAdmin,
+    currentUser?.id,
+    page,
+    pageSize,
+    refreshKey,
+  ]);
+
+  const leaveBalanceMap = useMemo(
+    () => apiBalances || currentUser?.leaveBalance || DEFAULT_LEAVE_QUOTA,
+    [apiBalances, currentUser?.leaveBalance]
   );
 
-  // Scoped leave list per role
-  const scopedLeaves = useMemo(() => {
-    if (isEmployee) return leaves.filter((l) => currentUser && l.employeeId === currentUser.id);
-    if (isLead) return leaves.filter((l) => myTeamIds.has(l.employeeId));
-    return leaves; // Admin (HR) & CEO see company-wide applications
-  }, [isEmployee, isLead, leaves, currentUser, myTeamIds]);
-
-  const actionQueueCount = useMemo(() => {
-    if (isLead) return scopedLeaves.filter((l) => l.status === 'Pending with Lead').length;
-    if (isAdmin) return scopedLeaves.filter((l) => l.status === 'Recommended by Lead').length;
-    return 0;
-  }, [isLead, isAdmin, scopedLeaves]);
-
-  const filteredLeaves = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return scopedLeaves.filter((l) => {
-      if (tab === 'action') {
-        if (isLead && l.status !== 'Pending with Lead') return false;
-        if (isAdmin && l.status !== 'Recommended by Lead') return false;
-      }
-      const emp = employees.find((e) => e.id === l.employeeId);
-      const matchesSearch =
-        !q ||
-        l.id.toLowerCase().includes(q) ||
-        l.leaveType.toLowerCase().includes(q) ||
-        l.reason.toLowerCase().includes(q) ||
-        emp?.fullName?.toLowerCase().includes(q) ||
-        l.employeeId.toLowerCase().includes(q);
-      const matchesType = !typeFilter || l.leaveType === typeFilter;
-      const matchesStatus = tab === 'action' ? true : !statusFilter || l.status === statusFilter;
-      return matchesSearch && matchesType && matchesStatus;
-    });
-  }, [scopedLeaves, tab, isLead, isAdmin, employees, search, typeFilter, statusFilter]);
-
   const paginatedLeaves = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredLeaves.slice(start, start + pageSize);
-  }, [filteredLeaves, page]);
+    if (rows.length > pageSize) {
+      const start = (page - 1) * pageSize;
+      return rows.slice(start, start + pageSize);
+    }
+    return rows;
+  }, [rows, page, pageSize]);
 
   const calculatedDays = useMemo(
     () => calculateDaysInclusive(applyForm.fromDate, applyForm.toDate),
     [applyForm.fromDate, applyForm.toDate]
   );
 
-  const selectedTypeBalance = useMemo(() => {
-    if (!currentUser) return 0;
-    return currentUser.leaveBalance?.[applyForm.leaveType] ?? DEFAULT_LEAVE_QUOTA[applyForm.leaveType] ?? 0;
-  }, [currentUser, applyForm.leaveType]);
-
-  const stats = useMemo(
-    () => ({
-      total: scopedLeaves.length,
-      pendingLead: scopedLeaves.filter((l) => l.status === 'Pending with Lead').length,
-      recommended: scopedLeaves.filter((l) => l.status === 'Recommended by Lead').length,
-      approved: scopedLeaves.filter((l) => l.status === 'Approved').length,
-      rejected: scopedLeaves.filter(
-        (l) => l.status === 'Declined by Lead' || l.status === 'Rejected by Admin'
-      ).length,
-    }),
-    [scopedLeaves]
+  const selectedTypeBalance = useMemo(
+    () => leaveBalanceMap?.[applyForm.leaveType] ?? DEFAULT_LEAVE_QUOTA[applyForm.leaveType] ?? 0,
+    [leaveBalanceMap, applyForm.leaveType]
   );
 
-  const handleApplySubmit = (e) => {
+  const stats = useMemo(() => {
+    if (apiStats) {
+      return {
+        total: Number(apiStats.total ?? 0),
+        pendingLead: Number(apiStats.pendingLead ?? apiStats.pending_lead ?? 0),
+        recommended: Number(apiStats.recommended ?? apiStats.recommendedByLead ?? apiStats.recommended_by_lead ?? 0),
+        approved: Number(apiStats.approved ?? 0),
+        rejected: Number(apiStats.rejected ?? apiStats.declinedOrRejected ?? 0),
+      };
+    }
+    return {
+      total: rows.length,
+      pendingLead: rows.filter((l) => l.status === 'Pending with Lead').length,
+      recommended: rows.filter((l) => l.status === 'Recommended by Lead').length,
+      approved: rows.filter((l) => l.status === 'Approved').length,
+      rejected: rows.filter(
+        (l) => l.status === 'Declined by Lead' || l.status === 'Rejected by Admin'
+      ).length,
+    };
+  }, [apiStats, rows]);
+
+  const actionQueueCount = useMemo(() => {
+    if (isLead) return stats.pendingLead;
+    if (isAdmin) return stats.recommended;
+    return 0;
+  }, [isLead, isAdmin, stats.pendingLead, stats.recommended]);
+
+  const handleApplySubmit = async (e) => {
     e.preventDefault();
     const nextErrors = {};
     if (!applyForm.fromDate) nextErrors.fromDate = 'Start date is required.';
@@ -175,57 +261,79 @@ export function Leaves() {
       return;
     }
 
-    const created = applyLeave(
-      {
+    setSubmitting(true);
+    setModalError('');
+    try {
+      const created = await applyLeaveApi({
         leaveType: applyForm.leaveType,
         fromDate: applyForm.fromDate,
         toDate: applyForm.toDate,
         days: calculatedDays,
         reason: applyForm.reason.trim(),
+        documentFile: applyForm.documentFile,
         documentName: applyForm.documentName,
-      },
-      currentUser?.id
-    );
-    toast.success(`Leave ${created.id} submitted (Pending with Lead).`);
-    setApplyOpen(false);
-    setApplyForm({
-      leaveType: 'Casual Leave',
-      fromDate: todayIso(),
-      toDate: todayIso(),
-      reason: '',
-      documentName: '',
-    });
-    setErrors({});
-  };
-
-  const handleReviewConfirm = () => {
-    if (!reviewDialog) return;
-    if (reviewDialog.stage === 'lead') {
-      leadReviewLeave(
-        reviewDialog.leave.id,
-        reviewDialog.decision,
-        reviewerRemarks.trim(),
-        currentUser?.id
+      });
+      toast.success(
+        `Leave ${created.leaveCode || created.id} submitted (Pending with Lead).`
       );
-      toast.success(`Leave ${reviewDialog.leave.id} marked "${reviewDialog.decision}".`);
-    } else {
-      adminReviewLeave(
-        reviewDialog.leave.id,
-        reviewDialog.decision,
-        reviewerRemarks.trim(),
-        currentUser?.id
-      );
-      toast.success(`Leave ${reviewDialog.leave.id} marked "${reviewDialog.decision}".`);
+      setApplyOpen(false);
+      setApplyForm({
+        leaveType: 'Casual Leave',
+        fromDate: getTodayDateStr(),
+        toDate: getTodayDateStr(),
+        reason: '',
+        documentName: '',
+        documentFile: null,
+      });
+      setErrors({});
+      reloadLeaves();
+    } catch (err) {
+      setModalError(err?.message || 'Failed to submit leave application.');
+    } finally {
+      setSubmitting(false);
     }
-    setReviewDialog(null);
-    setReviewerRemarks('');
   };
 
-  const handleCancelConfirm = () => {
+  const handleReviewConfirm = async () => {
+    if (!reviewDialog) return;
+    setReviewSubmitting(true);
+    try {
+      const label = reviewDialog.leave.leaveCode || reviewDialog.leave.id;
+      if (reviewDialog.stage === 'lead') {
+        await leadReviewLeaveApi(reviewDialog.leave.id, {
+          decision: reviewDialog.decision,
+          remarks: reviewerRemarks.trim(),
+        });
+      } else {
+        await adminReviewLeaveApi(reviewDialog.leave.id, {
+          decision: reviewDialog.decision,
+          remarks: reviewerRemarks.trim(),
+        });
+      }
+      toast.success(`Leave ${label} marked "${reviewDialog.decision}".`);
+      setReviewDialog(null);
+      setReviewerRemarks('');
+      reloadLeaves();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to submit review decision.');
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
+  const handleCancelConfirm = async () => {
     if (!cancelTarget) return;
-    cancelLeave(cancelTarget.id, currentUser?.id);
-    toast.info(`Withdrew leave request ${cancelTarget.id}.`);
-    setCancelTarget(null);
+    setCancelling(true);
+    try {
+      await cancelLeaveApi(cancelTarget.id);
+      toast.info(`Withdrew leave request ${cancelTarget.leaveCode || cancelTarget.id}.`);
+      setCancelTarget(null);
+      reloadLeaves();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to withdraw leave request.');
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const columns = [
@@ -235,12 +343,14 @@ export function Leaves() {
             key: 'employee',
             label: 'Employee',
             render: (row) => {
-              const emp = employees.find((e) => e.id === row.employeeId);
+              const emp = employees.find((e) => String(e.id) === String(row.employeeId));
+              const empName = row.employeeName || emp?.fullName || row.employeeId;
+              const empImg = row.employeeImage || emp?.profileImage;
               return (
                 <div className="person-cell">
-                  <Avatar name={emp?.fullName || row.employeeId} src={emp?.profileImage} size="xs" />
+                  <Avatar name={empName} src={empImg} size="xs" />
                   <div className="person-cell-info">
-                    <span className="person-cell-name">{emp?.fullName || row.employeeId}</span>
+                    <span className="person-cell-name">{empName}</span>
                     <span className="person-cell-sub">{row.employeeId}</span>
                   </div>
                 </div>
@@ -252,10 +362,14 @@ export function Leaves() {
           {
             key: 'id',
             label: 'Request ID',
-            render: (row) => <span className="mono-id">{row.id}</span>,
+            render: (row) => <span className="mono-id">{row.leaveCode || row.id}</span>,
           },
         ]),
-    { key: 'leaveType', label: 'Leave Type', render: (row) => <span className="font-semibold">{row.leaveType}</span> },
+    {
+      key: 'leaveType',
+      label: 'Leave Type',
+      render: (row) => <span className="font-semibold">{row.leaveType}</span>,
+    },
     {
       key: 'dates',
       label: 'Dates',
@@ -401,28 +515,39 @@ export function Leaves() {
                   : 'Executive read-only overview of all company leave applications and approval remarks.'}
           </p>
         </div>
-        {isEmployee && (
-          <div className="page-header-actions">
+        <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={reloadLeaves}
+            disabled={loading}
+            title="Refresh leaves"
+          >
+            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+            Refresh
+          </button>
+          {isEmployee && (
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => {
                 setErrors({});
+                setModalError('');
                 setApplyOpen(true);
               }}
             >
               <CalendarPlus size={16} />
               Apply Leave
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Employee Leave Balances */}
       {isEmployee && (
         <div className="leave-balance-grid">
           {Object.entries(DEFAULT_LEAVE_QUOTA).map(([type, quota]) => {
-            const rem = currentUser?.leaveBalance?.[type] ?? quota;
+            const rem = leaveBalanceMap?.[type] ?? quota;
             return (
               <div key={type} className="balance-card">
                 <div className="balance-card-head">
@@ -478,6 +603,29 @@ export function Leaves() {
         </div>
       )}
 
+      {apiError && (
+        <div
+          className="panel"
+          style={{
+            padding: '12px 16px',
+            borderColor: 'rgba(239, 68, 68, 0.35)',
+            background: '#fef2f2',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div className="flex items-center gap-2" style={{ color: '#b91c1c', fontSize: 13.5 }}>
+            <AlertCircle size={16} />
+            <span>{apiError}</span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reloadLeaves}>
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Table Panel */}
       <div className="panel">
         <div className="module-toolbar">
@@ -512,48 +660,85 @@ export function Leaves() {
             )}
           </div>
           <span className="text-muted" style={{ fontSize: 12 }}>
-            {filteredLeaves.length} application(s)
+            {totalCount} application(s)
           </span>
         </div>
 
-        <DataTable
-          columns={columns}
-          data={paginatedLeaves}
-          emptyTitle={tab === 'action' ? 'Queue is empty' : 'No leave records'}
-          emptyDescription={
-            tab === 'action'
-              ? 'No leave requests currently await your decision.'
-              : 'No applications match your filter.'
-          }
-        />
+        {loading ? (
+          <div style={{ padding: 16 }}>
+            <LoadingSkeleton variant="table" count={pageSize} />
+          </div>
+        ) : (
+          <>
+            <DataTable
+              columns={columns}
+              data={paginatedLeaves}
+              emptyTitle={tab === 'action' ? 'Queue is empty' : 'No leave records'}
+              emptyDescription={
+                tab === 'action'
+                  ? 'No leave requests currently await your decision.'
+                  : 'No applications match your filter.'
+              }
+            />
 
-        <Pagination
-          currentPage={page}
-          totalItems={filteredLeaves.length}
-          pageSize={pageSize}
-          onPageChange={setPage}
-        />
+            <Pagination
+              currentPage={page}
+              totalItems={totalCount}
+              pageSize={pageSize}
+              onPageChange={setPage}
+            />
+          </>
+        )}
       </div>
 
       {/* Employee Apply Leave Modal */}
       <Modal
         isOpen={applyOpen}
-        onClose={() => setApplyOpen(false)}
+        onClose={submitting ? () => {} : () => setApplyOpen(false)}
         title="Apply for Leave"
         subtitle="New requests start as 'Pending with Lead' before moving to HR Admin."
         size="md"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setApplyOpen(false)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setApplyOpen(false)}
+              disabled={submitting}
+            >
               Cancel
             </button>
-            <button type="submit" form="apply-leave-form" className="btn btn-primary">
-              Submit Application
+            <button
+              type="submit"
+              form="apply-leave-form"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? 'Submitting...' : 'Submit Application'}
             </button>
           </>
         }
       >
         <form id="apply-leave-form" onSubmit={handleApplySubmit} className="form-grid">
+          {modalError && (
+            <div
+              className="form-col-full"
+              style={{
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                background: '#fef2f2',
+                color: '#b91c1c',
+                fontSize: 13,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <AlertCircle size={15} />
+              <span>{modalError}</span>
+            </div>
+          )}
           <FormSelect
             label="Leave Type"
             name="leaveType"
@@ -561,7 +746,7 @@ export function Leaves() {
             onChange={(e) => setApplyForm({ ...applyForm, leaveType: e.target.value })}
             options={LEAVE_TYPES.map((t) => ({
               value: t,
-              label: `${t} (${currentUser?.leaveBalance?.[t] ?? DEFAULT_LEAVE_QUOTA[t]}d available)`,
+              label: `${t} (${leaveBalanceMap?.[t] ?? DEFAULT_LEAVE_QUOTA[t]}d available)`,
             }))}
             error={errors.leaveType}
             required
@@ -613,8 +798,16 @@ export function Leaves() {
             accept=".pdf,.jpg,.jpeg,.png"
             hint="Medical slip or itinerary"
             fileName={applyForm.documentName}
-            onFileSelect={({ name }) => setApplyForm((prev) => ({ ...prev, documentName: name }))}
-            onClear={() => setApplyForm((prev) => ({ ...prev, documentName: '' }))}
+            onFileSelect={({ name, file }) =>
+              setApplyForm((prev) => ({
+                ...prev,
+                documentName: name,
+                documentFile: file || null,
+              }))
+            }
+            onClear={() =>
+              setApplyForm((prev) => ({ ...prev, documentName: '', documentFile: null }))
+            }
             fullWidth
           />
         </form>
@@ -624,7 +817,7 @@ export function Leaves() {
       <Modal
         isOpen={Boolean(viewingLeave)}
         onClose={() => setViewingLeave(null)}
-        title={viewingLeave ? `Leave Application — ${viewingLeave.id}` : ''}
+        title={viewingLeave ? `Leave Application — ${viewingLeave.leaveCode || viewingLeave.id}` : ''}
         subtitle={viewingLeave ? `Applied on ${formatDate(viewingLeave.appliedDate)}` : ''}
         size="md"
         footer={
@@ -639,7 +832,9 @@ export function Leaves() {
               <div className="meta-item">
                 <span className="meta-label">Employee</span>
                 <span className="meta-value">
-                  {employees.find((e) => e.id === viewingLeave.employeeId)?.fullName || viewingLeave.employeeId}
+                  {viewingLeave.employeeName ||
+                    employees.find((e) => String(e.id) === String(viewingLeave.employeeId))?.fullName ||
+                    viewingLeave.employeeId}
                 </span>
               </div>
               <div className="meta-item">
@@ -668,10 +863,23 @@ export function Leaves() {
             </div>
 
             {viewingLeave.documentName && (
-              <span className="leave-doc-badge" style={{ width: 'fit-content' }}>
-                <Paperclip size={13} />
-                {viewingLeave.documentName}
-              </span>
+              viewingLeave.documentUrl ? (
+                <a
+                  href={resolveApiUrl(viewingLeave.documentUrl)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="leave-doc-badge"
+                  style={{ width: 'fit-content' }}
+                >
+                  <Paperclip size={13} />
+                  {viewingLeave.documentName}
+                </a>
+              ) : (
+                <span className="leave-doc-badge" style={{ width: 'fit-content' }}>
+                  <Paperclip size={13} />
+                  {viewingLeave.documentName}
+                </span>
+              )
             )}
 
             <div className="info-banner">
@@ -679,7 +887,9 @@ export function Leaves() {
                 <strong>Stage 1 — Lead (Supervisor) Review:</strong>{' '}
                 {viewingLeave.leadReviewedBy ? (
                   <>
-                    {employees.find((e) => e.id === viewingLeave.leadReviewedBy)?.fullName || viewingLeave.leadReviewedBy}{' '}
+                    {viewingLeave.leadReviewedByName ||
+                      employees.find((e) => String(e.id) === String(viewingLeave.leadReviewedBy))?.fullName ||
+                      viewingLeave.leadReviewedBy}{' '}
                     on {formatDate(viewingLeave.leadReviewedDate)}
                     {viewingLeave.leadRemarks && <div style={{ marginTop: 3 }}>{viewingLeave.leadRemarks}</div>}
                   </>
@@ -702,7 +912,9 @@ export function Leaves() {
                 <strong>Stage 2 — Admin (HR) Decision:</strong>{' '}
                 {viewingLeave.adminReviewedBy ? (
                   <>
-                    {employees.find((e) => e.id === viewingLeave.adminReviewedBy)?.fullName || viewingLeave.adminReviewedBy}{' '}
+                    {viewingLeave.adminReviewedByName ||
+                      employees.find((e) => String(e.id) === String(viewingLeave.adminReviewedBy))?.fullName ||
+                      viewingLeave.adminReviewedBy}{' '}
                     on {formatDate(viewingLeave.adminReviewedDate)}
                     {viewingLeave.adminRemarks && <div style={{ marginTop: 3 }}>{viewingLeave.adminRemarks}</div>}
                   </>
@@ -722,6 +934,7 @@ export function Leaves() {
         isOpen={Boolean(reviewDialog)}
         onClose={() => setReviewDialog(null)}
         onConfirm={handleReviewConfirm}
+        loading={reviewSubmitting}
         tone={
           reviewDialog?.decision === 'Approved' || reviewDialog?.decision === 'Recommended by Lead'
             ? 'success'
@@ -730,7 +943,7 @@ export function Leaves() {
         title={`Confirm "${reviewDialog?.decision}"?`}
         message={
           reviewDialog
-            ? `Update leave ${reviewDialog.leave.id} (${reviewDialog.leave.days}d ${reviewDialog.leave.leaveType}) to "${reviewDialog.decision}"?${
+            ? `Update leave ${reviewDialog.leave.leaveCode || reviewDialog.leave.id} (${reviewDialog.leave.days}d ${reviewDialog.leave.leaveType}) to "${reviewDialog.decision}"?${
                 reviewDialog.decision === 'Approved'
                   ? ' The employee leave balance will be deducted automatically.'
                   : ''
@@ -754,9 +967,10 @@ export function Leaves() {
         isOpen={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
         onConfirm={handleCancelConfirm}
+        loading={cancelling}
         tone="danger"
         title="Withdraw Leave Request?"
-        message={`Remove your pending request ${cancelTarget?.id}?`}
+        message={`Remove your pending request ${cancelTarget?.leaveCode || cancelTarget?.id}?`}
         confirmLabel="Withdraw"
       />
     </div>

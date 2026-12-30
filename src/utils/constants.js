@@ -63,13 +63,11 @@ export const PROJECT_STATUSES = [
   'Cancelled',
 ];
 
-// Required Task Statuses with exact color semantics
+// Required Task Statuses
 export const TASK_STATUSES = [
   'Pending',
   'In Progress',
-  'Submitted for Review',
   'Completed',
-  'On Hold',
 ];
 
 export const TASK_STATUS_COLORS = {

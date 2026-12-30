@@ -561,3 +561,155 @@
     padding: 1px 4px;
   }
 }
+
+/* Weekly Calendar Grid */
+.ts-week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-height: 320px;
+}
+
+.ts-week-col {
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-right: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+  min-width: 0;
+}
+
+.ts-week-col:last-child {
+  border-right: none;
+}
+
+.ts-week-col:hover {
+  background: #F4F8FF;
+}
+
+.ts-week-col.today {
+  background: #EFF6FF;
+}
+
+.ts-week-col.highlighted {
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+.ts-week-col.on-leave {
+  background: #F0FDF4;
+}
+
+.ts-week-col-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: rgba(248, 250, 252, 0.7);
+}
+
+.ts-week-dayname {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-secondary);
+}
+
+.ts-week-month {
+  font-size: 10.5px;
+  color: var(--color-text-secondary);
+}
+
+.ts-date-num.is-today {
+  background: var(--color-primary);
+  color: #FFFFFF;
+}
+
+.ts-week-col-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px;
+  flex: 1;
+}
+
+.ts-week-empty {
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  padding-top: 12px;
+}
+
+.ts-week-event {
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 3px solid var(--color-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ts-week-event-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-week-event-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Day-Wise Calendar View */
+.ts-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-bg);
+}
+
+.ts-day-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-text);
+}
+
+.ts-day-body {
+  padding: 18px 20px;
+}
+
+@media (max-width: 900px) {
+  .ts-week-grid {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+  .ts-week-col {
+    border-right: none;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+  .ts-week-col-head {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+}

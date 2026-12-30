@@ -106,7 +106,7 @@ export function BidRequests() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [awardedFilter, setAwardedFilter] = useState('');
   const [currencyFilter, setCurrencyFilter] = useState('');
-  const [sortConfig, setSortConfig] = useState({ key: 'target_submission_date', direction: 'desc' });
+  const [sortConfig, setSortConfig] = useState({ key: 'id', direction: 'desc' });
   const [page, setPage] = useState(1);
   const pageSize = 7;
 
@@ -216,14 +216,25 @@ export function BidRequests() {
     return { total, awarded, notAwarded, winRate };
   }, [apiStats, rows, totalCount]);
 
-  // If the backend ignores pagination and returns all rows, slice client-side safely
+  // Sort client-side as well in case the backend ignores sortBy/sortOrder, and slice safely if unpaginated
   const displayedRows = useMemo(() => {
-    if (rows.length > pageSize) {
+    const dir = sortConfig.direction === 'asc' ? 1 : -1;
+    const sorted = [...rows].sort((a, b) => {
+      const av = a?.[sortConfig.key] ?? '';
+      const bv = b?.[sortConfig.key] ?? '';
+      if (sortConfig.key === 'id' || sortConfig.key === 'amount') {
+        const an = Number(String(av).replace(/,/g, ''));
+        const bn = Number(String(bv).replace(/,/g, ''));
+        if (Number.isFinite(an) && Number.isFinite(bn)) return (an - bn) * dir;
+      }
+      return String(av).localeCompare(String(bv), undefined, { numeric: true }) * dir;
+    });
+    if (sorted.length > pageSize) {
       const start = (page - 1) * pageSize;
-      return rows.slice(start, start + pageSize);
+      return sorted.slice(start, start + pageSize);
     }
-    return rows;
-  }, [rows, page, pageSize]);
+    return sorted;
+  }, [rows, sortConfig.key, sortConfig.direction, page, pageSize]);
 
   const handleSort = (key) => {
     setSortConfig((prev) => ({

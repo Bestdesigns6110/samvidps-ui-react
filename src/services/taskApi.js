@@ -127,3 +127,16 @@ export async function reviewTaskApi(taskId, { decision, comment }) {
   });
   return normalizeTask(data);
 }
+
+/**
+ * Employee endpoint to update only their own assigned task's status, working hours, and progress.
+ * Uses a dedicated route so PATCH /api/tasks/{id} remains restricted to Lead / CEO / Admin.
+ */
+export async function updateMyTaskProgressApi(taskId, { status, actualHours, progress }) {
+  const data = await apiPatch(`${TASKS_BASE_PATH}/${encodeURIComponent(taskId)}/my-progress`, {
+    status,
+    actualHours,
+    progress,
+  });
+  return normalizeTask(data);
+}

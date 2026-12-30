@@ -1,100 +1,167 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Activity,
-  BookOpen,
-  Calculator,
+  AlertCircle,
+  Briefcase,
   CalendarClock,
   CalendarDays,
   CalendarPlus,
   CheckCircle2,
   CheckSquare,
-  Clock,
-  Hourglass,
-  Send,
-  Timer,
+  RefreshCw,
 } from 'lucide-react';
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { CHART_COLORS, REFERENCE_TODAY, TASK_STATUS_COLORS } from '../../utils/constants';
+import { listTasks } from '../../services/taskApi';
 import { formatDate } from '../../utils/formatters';
-import { StatCard } from '../../components/Cards/StatCard';
-import { ChartCard, CustomChartTooltip, DonutLegend } from '../../components/Charts/ChartWidgets';
 import { StatusBadge } from '../../components/Common/StatusBadge';
 import { ProgressBar } from '../../components/Common/ProgressBar';
 import { EmptyState } from '../../components/Common/EmptyState';
+import { LoadingSkeleton } from '../../components/Common/LoadingSkeleton';
+
+function getTodayDateStr() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 export function EmployeeDashboard() {
   const { currentUser } = useAuth();
-  const { tasks, leaves, timesheets } = useData();
+  const { leaves } = useData();
   const navigate = useNavigate();
 
-  const myTasks = useMemo(
-    () => tasks.filter((t) => currentUser && t.assignedTo === currentUser.id && t.isActive !== false),
-    [tasks, currentUser]
-  );
+  const todayStr = getTodayDateStr();
+
+  const [myTasks, setMyTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const reloadTasks = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setMyTasks([]);
+      setLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadMyTasks() {
+      setLoading(true);
+      setApiError('');
+      try {
+        const result = await listTasks(
+          {
+            assignedTo: currentUser.id,
+            isActive: 'true',
+            page: 1,
+            pageSize: 1000,
+            sortBy: 'dueDate',
+            sortOrder: 'asc',
+          },
+          { signal: controller.signal }
+        );
+        if (!active) return;
+        const items = (result.items || []).filter(
+          (t) =>
+            t.isActive !== false &&
+            String(t.assignedTo || '') === String(currentUser.id)
+        );
+        setMyTasks(items);
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return;
+        setApiError(err?.message || 'Failed to load assigned projects and tasks.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadMyTasks();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [currentUser?.id, refreshKey]);
 
   const myLeaves = useMemo(
-    () => leaves.filter((l) => currentUser && l.employeeId === currentUser.id),
+    () => leaves.filter((l) => currentUser && String(l.employeeId) === String(currentUser.id)),
     [leaves, currentUser]
   );
 
-  const myTimesheets = useMemo(
-    () => timesheets.filter((ts) => currentUser && ts.employeeId === currentUser.id),
-    [timesheets, currentUser]
-  );
-
-  const todayHours = useMemo(
+  // Today's assigned tasks: assigned/created today, starting today, or due today
+  const todayAssignedTasks = useMemo(
     () =>
-      myTimesheets
-        .filter((ts) => ts.date === REFERENCE_TODAY)
-        .reduce((s, ts) => s + Number(ts.hours || 0), 0),
-    [myTimesheets]
+      myTasks.filter((t) => {
+        const createdDate = String(t.createdAt || '').split('T')[0];
+        const startDate = String(t.startDate || '').split('T')[0];
+        const dueDate = String(t.dueDate || '').split('T')[0];
+        return (
+          createdDate === todayStr ||
+          startDate === todayStr ||
+          dueDate === todayStr
+        );
+      }),
+    [myTasks, todayStr]
   );
 
-  const monthlyHours = useMemo(
-    () =>
-      myTimesheets
-        .filter((ts) => ts.date.startsWith('2026-12'))
-        .reduce((s, ts) => s + Number(ts.hours || 0), 0),
-    [myTimesheets]
-  );
-
-  const metrics = useMemo(() => {
-    const todaysTasks = myTasks.filter(
-      (t) => t.status === 'In Progress' || t.status === 'Submitted for Review' || t.dueDate === REFERENCE_TODAY
-    ).length;
-    return {
-      todaysTasks,
-      pendingTasks: myTasks.filter((t) => t.status === 'Pending').length,
-      inProgressTasks: myTasks.filter((t) => t.status === 'In Progress').length,
-      submittedTasks: myTasks.filter((t) => t.status === 'Submitted for Review').length,
-      completedTasks: myTasks.filter((t) => t.status === 'Completed').length,
-      todayHours: Number(todayHours.toFixed(1)),
-      monthlyHours: Number(monthlyHours.toFixed(1)),
-    };
-  }, [myTasks, todayHours, monthlyHours]);
-
-  const statusDonut = useMemo(() => {
-    const counts = {};
-    myTasks.forEach((t) => {
-      counts[t.status] = (counts[t.status] || 0) + 1;
-    });
-    return Object.entries(counts).map(([name, value]) => ({
-      name,
-      value,
-      color: TASK_STATUS_COLORS[name] || CHART_COLORS.slate,
-    }));
-  }, [myTasks]);
-
-  const upcomingDue = useMemo(
+  // Pending & In Progress tasks
+  const activeWorkTasks = useMemo(
     () =>
       myTasks
-        .filter((t) => t.status !== 'Completed')
-        .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-        .slice(0, 5),
+        .filter((t) => t.status === 'Pending' || t.status === 'In Progress')
+        .sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || ''))),
     [myTasks]
+  );
+
+  // Distinct projects currently assigned via active tasks
+  const assignedProjects = useMemo(() => {
+    const map = new Map();
+    myTasks.forEach((t) => {
+      const key = String(t.projectId || t.projectCode || '');
+      if (!key) return;
+      if (!map.has(key)) {
+        map.set(key, {
+          id: key,
+          code: t.projectCode || key,
+          name: t.projectName || key,
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [myTasks]);
+
+  const renderTaskRow = (t) => (
+    <div
+      key={t.id}
+      className="deadline-item"
+      style={{ cursor: 'pointer', alignItems: 'flex-start', gap: 12 }}
+      onClick={() => navigate('/my-tasks')}
+    >
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="font-semibold truncate" style={{ fontSize: 13.5 }}>
+          {t.activityName || t.title}
+        </div>
+        <div className="person-cell-sub truncate">
+          {[t.projectCode || t.projectId, t.projectName, t.packageName]
+            .filter(Boolean)
+            .join(' • ')}
+        </div>
+        <div className="person-cell-sub" style={{ marginTop: 2 }}>
+          Start {formatDate(t.startDate)} • Due {formatDate(t.dueDate)}
+        </div>
+        <div style={{ marginTop: 6 }}>
+          <ProgressBar value={t.progress ?? 0} size="sm" />
+        </div>
+      </div>
+      <StatusBadge status={t.status} />
+    </div>
   );
 
   return (
@@ -103,14 +170,23 @@ export function EmployeeDashboard() {
         <div className="dash-welcome-copy">
           <h1>Welcome, {currentUser?.fullName?.split(' ')[0]}</h1>
           <p>
-            Track today&apos;s tasks, December working hours, upcoming deadlines, and leave
-            application status.
+            Here are your assigned projects and tasks for {formatDate(todayStr)}.
           </p>
         </div>
         <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={reloadTasks}
+            disabled={loading}
+            title="Refresh dashboard"
+          >
+            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+            Refresh
+          </button>
           <button type="button" className="btn btn-secondary" onClick={() => navigate('/timesheet')}>
             <CalendarDays size={16} />
-            Open Timesheet
+            Timesheet
           </button>
           <button
             type="button"
@@ -123,127 +199,130 @@ export function EmployeeDashboard() {
         </div>
       </div>
 
-      {/* Quick Access Tiles matching Employee Sidebar utilities */}
-      <div className="quick-actions-grid">
-        <button type="button" className="quick-action-tile" onClick={() => navigate('/my-tasks')}>
-          <span className="quick-action-icon">
-            <CheckSquare size={18} />
-          </span>
-          <div>
-            <div className="quick-action-title">Assigned Tasks</div>
-            <div className="quick-action-sub">{metrics.inProgressTasks} in progress</div>
+      {apiError && (
+        <div
+          className="panel"
+          style={{
+            padding: '12px 16px',
+            borderColor: 'rgba(239, 68, 68, 0.35)',
+            background: '#fef2f2',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div className="flex items-center gap-2" style={{ color: '#b91c1c', fontSize: 13.5 }}>
+            <AlertCircle size={16} />
+            <span>{apiError}</span>
           </div>
-        </button>
-        <button type="button" className="quick-action-tile" onClick={() => navigate('/timesheet')}>
-          <span className="quick-action-icon">
-            <CalendarDays size={18} />
-          </span>
-          <div>
-            <div className="quick-action-title">Timesheet</div>
-            <div className="quick-action-sub">{metrics.monthlyHours}h this month</div>
-          </div>
-        </button>
-        <button type="button" className="quick-action-tile" onClick={() => navigate('/leaves')}>
-          <span className="quick-action-icon">
-            <CalendarClock size={18} />
-          </span>
-          <div>
-            <div className="quick-action-title">Leave Application</div>
-            <div className="quick-action-sub">Apply &amp; track status</div>
-          </div>
-        </button>
-        <button type="button" className="quick-action-tile" onClick={() => navigate('/calculator')}>
-          <span className="quick-action-icon">
-            <Calculator size={18} />
-          </span>
-          <div>
-            <div className="quick-action-title">Utilities</div>
-            <div className="quick-action-sub">Calculator &amp; Library</div>
-          </div>
-        </button>
-      </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reloadTasks}>
+            Retry
+          </button>
+        </div>
+      )}
 
-      {/* 7 Requested Employee KPI Cards */}
-      <div className="dash-kpi-grid-supervisor">
-        <StatCard label="Today's Tasks" value={metrics.todaysTasks} icon={CheckSquare} tone="blue" hint="Active focus items" onClick={() => navigate('/my-tasks')} />
-        <StatCard label="Pending Tasks" value={metrics.pendingTasks} icon={Clock} tone="amber" hint="Not yet started" onClick={() => navigate('/my-tasks')} />
-        <StatCard label="In Progress Tasks" value={metrics.inProgressTasks} icon={Activity} tone="sky" hint="Currently working" onClick={() => navigate('/my-tasks')} />
-        <StatCard label="Submitted Tasks" value={metrics.submittedTasks} icon={Send} tone="amber" hint="Awaiting Lead review" onClick={() => navigate('/my-tasks')} />
-        <StatCard label="Completed Tasks" value={metrics.completedTasks} icon={CheckCircle2} tone="green" hint="Approved work" onClick={() => navigate('/my-tasks')} />
-        <StatCard label="Today's Working Hours" value={`${metrics.todayHours}h`} icon={Timer} tone="purple" hint={formatDate(REFERENCE_TODAY)} onClick={() => navigate('/timesheet')} />
-        <StatCard label="Monthly Working Hours" value={`${metrics.monthlyHours}h`} icon={Hourglass} tone="navy" hint="December 2026 total" onClick={() => navigate('/timesheet')} />
-        <StatCard
-          label="Document Library"
-          value="6 Docs"
-          icon={BookOpen}
-          tone="blue"
-          hint="Policies & SOP guides"
-          onClick={() => navigate('/library')}
-        />
-      </div>
-
-      {/* Upcoming Due Dates + Task Donut + Leave Status */}
-      <div className="grid-3">
-        <div className="panel" style={{ gridColumn: 'span 1' }}>
+      {/* Today's Assigned & Pending / In Progress Tasks */}
+      <div className="grid-2">
+        <div className="panel">
           <div className="panel-header">
             <div>
-              <h3 className="panel-title">Upcoming Due Dates</h3>
-              <p className="panel-subtitle">Click to log work or submit</p>
+              <h3 className="panel-title">Today&apos;s Assigned Tasks</h3>
+              <p className="panel-subtitle">
+                Activities assigned, starting, or due today
+              </p>
             </div>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/my-tasks')}>
               View all
             </button>
           </div>
           <div className="panel-body">
-            {upcomingDue.length === 0 ? (
-              <EmptyState icon={CheckSquare} title="All caught up" description="No open due dates." />
+            {loading ? (
+              <LoadingSkeleton variant="card" count={3} />
+            ) : todayAssignedTasks.length === 0 ? (
+              <EmptyState
+                icon={CheckSquare}
+                title="No tasks scheduled for today"
+                description="Tasks assigned, starting, or due today will appear here."
+              />
             ) : (
               <div className="deadline-list">
-                {upcomingDue.map((t) => (
+                {todayAssignedTasks.slice(0, 6).map(renderTaskRow)}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-header">
+            <div>
+              <h3 className="panel-title">Pending &amp; In Progress Tasks</h3>
+              <p className="panel-subtitle">Open tasks sorted by nearest due date</p>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/my-tasks')}>
+              Open tasks
+            </button>
+          </div>
+          <div className="panel-body">
+            {loading ? (
+              <LoadingSkeleton variant="card" count={3} />
+            ) : activeWorkTasks.length === 0 ? (
+              <EmptyState
+                icon={CheckCircle2}
+                title="All caught up"
+                description="You have no pending or in-progress tasks."
+              />
+            ) : (
+              <div className="deadline-list">
+                {activeWorkTasks.slice(0, 6).map(renderTaskRow)}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Assigned Projects + Leave Status */}
+      <div className="grid-2">
+        <div className="panel">
+          <div className="panel-header">
+            <div>
+              <h3 className="panel-title">My Assigned Projects</h3>
+              <p className="panel-subtitle">Projects currently assigned to you</p>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('/my-tasks')}>
+              View all
+            </button>
+          </div>
+          <div className="panel-body">
+            {loading ? (
+              <LoadingSkeleton variant="card" count={2} />
+            ) : assignedProjects.length === 0 ? (
+              <EmptyState
+                icon={Briefcase}
+                title="No assigned projects"
+                description="Projects assigned to you will appear here."
+              />
+            ) : (
+              <div className="deadline-list">
+                {assignedProjects.slice(0, 6).map((proj) => (
                   <div
-                    key={t.id}
+                    key={proj.id}
                     className="deadline-item"
                     style={{ cursor: 'pointer' }}
                     onClick={() => navigate('/my-tasks')}
                   >
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="font-semibold truncate" style={{ fontSize: 13 }}>
-                        {t.title}
+                      <div className="font-semibold truncate" style={{ fontSize: 13.5 }}>
+                        {proj.name}
                       </div>
-                      <div className="person-cell-sub">
-                        {t.projectId} • Due {formatDate(t.dueDate)}
-                      </div>
-                      <div style={{ marginTop: 6 }}>
-                        <ProgressBar value={t.progress} size="sm" />
-                      </div>
+                      <div className="person-cell-sub">{proj.code}</div>
                     </div>
-                    <StatusBadge status={t.status} />
                   </div>
                 ))}
               </div>
             )}
           </div>
         </div>
-
-        <ChartCard title="My Task Breakdown" subtitle="Status colors match Timesheet calendar">
-          {statusDonut.length === 0 ? (
-            <EmptyState icon={CheckSquare} title="No tasks" description="No task data available." />
-          ) : (
-            <>
-              <ResponsiveContainer width="100%" height={185}>
-                <PieChart>
-                  <Pie data={statusDonut} dataKey="value" cx="50%" cy="50%" innerRadius={48} outerRadius={75} paddingAngle={3}>
-                    {statusDonut.map((item) => (
-                      <Cell key={item.name} fill={item.color} stroke="#FFFFFF" strokeWidth={2} />
-                    ))}
-                  </Pie>
-                  <Tooltip content={<CustomChartTooltip />} />
-                </PieChart>
-              </ResponsiveContainer>
-              <DonutLegend items={statusDonut} />
-            </>
-          )}
-        </ChartCard>
 
         <div className="panel">
           <div className="panel-header">

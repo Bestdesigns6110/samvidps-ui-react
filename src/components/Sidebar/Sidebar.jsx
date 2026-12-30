@@ -76,11 +76,12 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
     }).length;
   }, [notifications, currentUser, roleType]);
 
-  // Exclusive 5-item sidebar menu for Employee Dashboard (per specification)
+  // Employee Dashboard sidebar menu
   const employeeSections = [
     {
       label: 'My Workspace',
       items: [
+        { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { to: '/my-tasks', label: 'Assigned Projects / Tasks', icon: CheckSquare },
         { to: '/timesheet', label: 'Timesheet', icon: CalendarDays },
         {
